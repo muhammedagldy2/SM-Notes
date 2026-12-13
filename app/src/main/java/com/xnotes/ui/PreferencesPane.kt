@@ -240,22 +240,16 @@ fun PreferencesPane(
         ) {
             SectionTitle(stringResource(R.string.pref_general))
             FieldLabel(stringResource(R.string.pref_ui_theme))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Chip(stringResource(R.string.theme_system), prefs.uiAppearance == "system") { update(prefs.copy(uiAppearance = "system")) }
-                Chip(stringResource(R.string.theme_dark), prefs.uiAppearance == "dark") { update(prefs.copy(uiAppearance = "dark")) }
-                Chip(stringResource(R.string.theme_light), prefs.uiAppearance == "light") { update(prefs.copy(uiAppearance = "light")) }
-                Chip(stringResource(R.string.theme_oled), prefs.uiAppearance == "oled") { update(prefs.copy(uiAppearance = "oled")) }
-            }
+            SegmentedOptions(
+                listOf("system" to stringResource(R.string.theme_system), "dark" to stringResource(R.string.theme_dark), "light" to stringResource(R.string.theme_light), "oled" to stringResource(R.string.theme_oled)),
+                prefs.uiAppearance,
+            ) { update(prefs.copy(uiAppearance = it)) }
             val systemColours = prefs.materialMode == MaterialColourMode.SYSTEM
             FieldLabel(stringResource(R.string.material_tone))
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Chip(stringResource(R.string.material_system_colours), systemColours) {
-                    update(prefs.copy(materialMode = MaterialColourMode.SYSTEM))
-                }
-                Chip(stringResource(R.string.material_custom), !systemColours) {
-                    update(prefs.copy(materialMode = MaterialColourMode.CUSTOM))
-                }
-            }
+            SegmentedOptions(
+                listOf("system" to stringResource(R.string.material_system_colours), "custom" to stringResource(R.string.material_custom)),
+                if (systemColours) "system" else "custom",
+            ) { update(prefs.copy(materialMode = if (it == "system") MaterialColourMode.SYSTEM else MaterialColourMode.CUSTOM)) }
             if (!systemColours) {
                 MaterialColourPicker(prefs, ::update)
                 CustomMaterialControls(prefs, ::update)
@@ -263,11 +257,14 @@ fun PreferencesPane(
                 Text(stringResource(R.string.material_system_fallback), color = palette.textDim.toComposeColor(), fontSize = 12.sp)
             }
             FieldLabel(stringResource(R.string.pref_corners))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                for ((style, label) in listOf(CornerStyle.SHARP to R.string.corners_sharp, CornerStyle.ROUNDED to R.string.corners_rounded, CornerStyle.SOFT to R.string.corners_soft)) {
-                    Chip(stringResource(label), prefs.cornerStyle == style) { updateHome(prefs.copy(cornerStyle = style)) }
-                }
-            }
+            SegmentedOptions(
+                listOf(
+                    CornerStyle.SHARP.id to stringResource(R.string.corners_sharp),
+                    CornerStyle.ROUNDED.id to stringResource(R.string.corners_rounded),
+                    CornerStyle.SOFT.id to stringResource(R.string.corners_soft),
+                ),
+                prefs.cornerStyle.id,
+            ) { id -> CornerStyle.entries.firstOrNull { it.id == id }?.let { updateHome(prefs.copy(cornerStyle = it)) } }
             // Below Android 12 nothing can blur behind the chrome, so glass is not offered there.
             if (Build.VERSION.SDK_INT >= 31) {
                 SwitchRow(stringResource(R.string.pref_liquid_glass), prefs.liquidGlass) { updateHome(prefs.copy(liquidGlass = it)) }
@@ -333,11 +330,7 @@ fun PreferencesPane(
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                 modifier = Modifier.width(280.dp),
             )
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                NAME_TEMPLATE_PRESETS.forEach { t ->
-                    Chip(t, prefs.newNoteNameTemplate == t) { update(prefs.copy(newNoteNameTemplate = t)) }
-                }
-            }
+            SegmentedOptions(NAME_TEMPLATE_PRESETS.map { it to it }, prefs.newNoteNameTemplate) { update(prefs.copy(newNoteNameTemplate = it)) }
             Text(
                 stringResource(R.string.pref_next_note_named, "${editor.newNoteStem(emptySet())}.xnote"),
                 color = palette.textDim.toComposeColor(),
@@ -361,14 +354,10 @@ fun PreferencesPane(
                 }
             } else {
                 FieldLabel(stringResource(R.string.pref_orientation))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Chip(stringResource(R.string.orientation_portrait), prefs.defaultPageOrientation == Orientation.PORTRAIT) {
-                        update(prefs.copy(defaultPageOrientation = Orientation.PORTRAIT))
-                    }
-                    Chip(stringResource(R.string.orientation_landscape), prefs.defaultPageOrientation == Orientation.LANDSCAPE) {
-                        update(prefs.copy(defaultPageOrientation = Orientation.LANDSCAPE))
-                    }
-                }
+                SegmentedOptions(
+                    listOf("portrait" to stringResource(R.string.orientation_portrait), "landscape" to stringResource(R.string.orientation_landscape)),
+                    if (prefs.defaultPageOrientation == Orientation.PORTRAIT) "portrait" else "landscape",
+                ) { update(prefs.copy(defaultPageOrientation = if (it == "portrait") Orientation.PORTRAIT else Orientation.LANDSCAPE)) }
             }
             SwitchRow(stringResource(R.string.pref_hide_page_borders), prefs.hidePageBorders) {
                 update(prefs.copy(hidePageBorders = it))
@@ -396,18 +385,17 @@ fun PreferencesPane(
                 fontSize = 12.sp,
             )
             FieldLabel(stringResource(R.string.pref_default_layout))
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                ExplorerLayout.entries.forEach { l -> Chip(stringResource(l.labelRes), editor.explorerView.layout == l) { editor.setDefaultLayout(l) } }
+            SegmentedOptions(ExplorerLayout.entries.map { it.id to stringResource(it.labelRes) }, editor.explorerView.layout.id) {
+                ExplorerLayout.fromId(it)?.let(editor::setDefaultLayout)
             }
             FieldLabel(stringResource(R.string.pref_switcher_layouts))
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                ExplorerLayout.entries.forEach { l ->
-                    val on = l in prefs.switcherLayouts
-                    ExplorerChip(stringResource(l.labelRes), on, icon = if (on) XnotesIcons.check else XnotesIcons.plus) {
-                        val next = if (on) prefs.switcherLayouts - l else prefs.switcherLayouts + l
-                        if (next.isNotEmpty()) updateHome(prefs.copy(switcherLayouts = ExplorerLayout.entries.filter { it in next }))
-                    }
-                }
+            SegmentedMultiOptions(
+                ExplorerLayout.entries.map { it.id to stringResource(it.labelRes) },
+                prefs.switcherLayouts.mapTo(linkedSetOf()) { it.id },
+            ) { id ->
+                val option = ExplorerLayout.fromId(id) ?: return@SegmentedMultiOptions
+                val next = if (option in prefs.switcherLayouts) prefs.switcherLayouts - option else prefs.switcherLayouts + option
+                if (next.isNotEmpty()) updateHome(prefs.copy(switcherLayouts = ExplorerLayout.entries.filter { it in next }))
             }
             FieldLabel(stringResource(R.string.pref_sidebar_sections))
             SwitchRow(stringResource(R.string.recent), prefs.sidebarRecent) { updateHome(prefs.copy(sidebarRecent = it)) }
@@ -415,23 +403,25 @@ fun PreferencesPane(
             SwitchRow(stringResource(R.string.toolbar_colours), prefs.sidebarColours) { updateHome(prefs.copy(sidebarColours = it)) }
             if (prefs.trashDays != 0) SwitchRow(stringResource(R.string.trash), prefs.sidebarTrash) { updateHome(prefs.copy(sidebarTrash = it)) }
             FieldLabel(stringResource(R.string.pref_home_opens_to))
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Chip(stringResource(R.string.top_folder), prefs.homeOpensTo == "top") { updateHome(prefs.copy(homeOpensTo = "top")) }
-                Chip(stringResource(R.string.last_folder), prefs.homeOpensTo == "last") { updateHome(prefs.copy(homeOpensTo = "last")) }
-                Chip(stringResource(R.string.recent_and_pinned), prefs.homeOpensTo == "shelves") { updateHome(prefs.copy(homeOpensTo = "shelves")) }
-            }
+            SegmentedOptions(
+                listOf("top" to stringResource(R.string.top_folder), "last" to stringResource(R.string.last_folder), "shelves" to stringResource(R.string.recent_and_pinned)),
+                prefs.homeOpensTo,
+            ) { updateHome(prefs.copy(homeOpensTo = it)) }
             val words = rememberExplorerWords()
             FieldLabel(stringResource(R.string.pref_dates))
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Chip(words.daysAgo(2), prefs.dateStyle == "relative") { updateHome(prefs.copy(dateStyle = "relative")) }
-                Chip("${words.shortWeekday(java.time.DayOfWeek.WEDNESDAY)} ${clockText(words, java.time.LocalTime.of(17, 30), true)}", prefs.dateStyle == "day") { updateHome(prefs.copy(dateStyle = "day")) }
-                Chip(words.dayMonthYear(16, java.time.Month.SEPTEMBER, 2026), prefs.dateStyle == "date") { updateHome(prefs.copy(dateStyle = "date")) }
-            }
+            SegmentedOptions(
+                listOf(
+                    "relative" to words.daysAgo(2),
+                    "day" to "${words.shortWeekday(java.time.DayOfWeek.WEDNESDAY)} ${clockText(words, java.time.LocalTime.of(17, 30), true)}",
+                    "date" to words.dayMonthYear(16, java.time.Month.SEPTEMBER, 2026),
+                ),
+                prefs.dateStyle,
+            ) { updateHome(prefs.copy(dateStyle = it)) }
             FieldLabel(stringResource(R.string.pref_tapping_file))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Chip(stringResource(R.string.tap_opens), !prefs.tapPreviews) { updateHome(prefs.copy(tapPreviews = false)) }
-                Chip(stringResource(R.string.tap_previews), prefs.tapPreviews) { updateHome(prefs.copy(tapPreviews = true)) }
-            }
+            SegmentedOptions(
+                listOf("open" to stringResource(R.string.tap_opens), "preview" to stringResource(R.string.tap_previews)),
+                if (prefs.tapPreviews) "preview" else "open",
+            ) { updateHome(prefs.copy(tapPreviews = it == "preview")) }
             FieldLabel(stringResource(R.string.pref_import_pdfs))
             OptionDropdown(
                 listOf(
@@ -442,12 +432,15 @@ fun PreferencesPane(
                 prefs.importPdfAs,
             ) { updateHome(prefs.copy(importPdfAs = it)) }
             FieldLabel(stringResource(R.string.pref_keep_deleted))
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Chip(stringResource(R.string.off), prefs.trashDays == 0) { updateHome(prefs.copy(trashDays = 0)) }
-                Chip(pluralStringResource(R.plurals.days_count, 7, 7), prefs.trashDays == 7) { updateHome(prefs.copy(trashDays = 7)) }
-                Chip(pluralStringResource(R.plurals.days_count, 30, 30), prefs.trashDays == 30) { updateHome(prefs.copy(trashDays = 30)) }
-                Chip(stringResource(R.string.until_emptied), prefs.trashDays == Preferences.TRASH_FOREVER) { updateHome(prefs.copy(trashDays = Preferences.TRASH_FOREVER)) }
-            }
+            SegmentedOptions(
+                listOf(
+                    "0" to stringResource(R.string.off),
+                    "7" to pluralStringResource(R.plurals.days_count, 7, 7),
+                    "30" to pluralStringResource(R.plurals.days_count, 30, 30),
+                    "forever" to stringResource(R.string.until_emptied),
+                ),
+                when (prefs.trashDays) { 0 -> "0"; 7 -> "7"; 30 -> "30"; else -> "forever" },
+            ) { id -> updateHome(prefs.copy(trashDays = when (id) { "0" -> 0; "7" -> 7; "30" -> 30; else -> Preferences.TRASH_FOREVER })) }
             if (editor.browseRoot != null) {
                 FieldLabel(stringResource(R.string.pref_colour_names))
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -605,31 +598,29 @@ fun PreferencesPane(
             // The look, like the swatch count below, is one setting for both bars.
             val look = prefs.toolbarLook
             FieldLabel(stringResource(R.string.pref_toolbar_style))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Chip(stringResource(R.string.toolbar_docked), !look.floating) { updateHome(prefs.copy(toolbarLook = look.copy(floating = false))) }
-                Chip(stringResource(R.string.toolbar_floating), look.floating) { updateHome(prefs.copy(toolbarLook = look.copy(floating = true))) }
-            }
+            SegmentedOptions(
+                listOf("docked" to stringResource(R.string.toolbar_docked), "floating" to stringResource(R.string.toolbar_floating)),
+                if (look.floating) "floating" else "docked",
+            ) { updateHome(prefs.copy(toolbarLook = look.copy(floating = it == "floating"))) }
             FieldLabel(stringResource(R.string.pref_toolbar_position))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                for ((position, label) in listOf(
+            SegmentedOptions(
+                listOf(
                     ToolbarPosition.TOP to R.string.edge_top,
                     ToolbarPosition.BOTTOM to R.string.edge_bottom,
                     ToolbarPosition.LEFT to R.string.edge_left,
                     ToolbarPosition.RIGHT to R.string.edge_right,
-                )) {
-                    Chip(stringResource(label), look.position == position) { updateHome(prefs.copy(toolbarLook = look.copy(position = position))) }
-                }
-            }
+                ).map { (position, label) -> position.id to stringResource(label) },
+                look.position.id,
+            ) { id -> ToolbarPosition.fromId(id).let { updateHome(prefs.copy(toolbarLook = look.copy(position = it))) } }
             FieldLabel(stringResource(R.string.pref_toolbar_size))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                for ((size, label) in listOf(
+            SegmentedOptions(
+                listOf(
                     ToolbarSize.COMPACT to R.string.toolbar_size_compact,
                     ToolbarSize.REGULAR to R.string.toolbar_size_regular,
                     ToolbarSize.COMFORTABLE to R.string.toolbar_size_comfortable,
-                )) {
-                    Chip(stringResource(label), look.size == size) { updateHome(prefs.copy(toolbarLook = look.copy(size = size))) }
-                }
-            }
+                ).map { (size, label) -> size.id to stringResource(label) },
+                look.size.id,
+            ) { id -> ToolbarSize.fromId(id).let { updateHome(prefs.copy(toolbarLook = look.copy(size = it))) } }
             FieldLabel(stringResource(R.string.pref_toolbar_colours_n, editor.toolbarColorCount))
             Slider(
                 value = editor.toolbarColorCount.toFloat(),
@@ -638,12 +629,10 @@ fun PreferencesPane(
                 steps = InkPalette.MAX_SWATCHES - 2,
                 modifier = Modifier.width(280.dp),
             )
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                Chip("xnote", selected = !canvasTab) { showTab(false) }
-                Chip("xcanvas", selected = canvasTab) { showTab(true) }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                SegmentedOptions(listOf("xnote" to "xnote", "xcanvas" to "xcanvas"), if (canvasTab) "xcanvas" else "xnote") {
+                    showTab(it == "xcanvas")
+                }
                 Spacer(Modifier.weight(1f))
                 TextButton(
                     onClick = {
@@ -848,12 +837,8 @@ private fun CustomMaterialControls(prefs: Preferences, update: (Preferences) -> 
     // The light theme takes the accent as picked, so only a theme that can turn dark offers a style.
     if (prefs.uiAppearance != "light") {
         FieldLabel(stringResource(R.string.material_style))
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            styles.forEach { (style, label) ->
-                Chip(stringResource(label), prefs.materialStyle == style) {
-                    update(prefs.copy(materialStyle = style))
-                }
-            }
+        SegmentedOptions(styles.map { (style, label) -> style.id to stringResource(label) }, prefs.materialStyle.id) {
+            MaterialStyle.fromId(it).let { style -> update(prefs.copy(materialStyle = style)) }
         }
         val description = when (prefs.materialStyle) {
             MaterialStyle.TONAL_SPOT -> R.string.material_style_soft_description
@@ -876,28 +861,6 @@ private fun CustomMaterialControls(prefs: Preferences, update: (Preferences) -> 
         steps = 19,
         modifier = Modifier.width(280.dp),
     )
-}
-
-@Composable
-private fun Chip(label: String, selected: Boolean, onClick: () -> Unit) {
-    val palette = LocalPalette.current
-    Box(
-        Modifier
-            .clip(MaterialTheme.shapes.small)
-            .background(if (selected) palette.selectionBackground.toComposeColor() else palette.surface.toComposeColor())
-            .border(1.dp, if (selected) palette.accent.toComposeColor() else palette.border.toComposeColor(), MaterialTheme.shapes.small)
-            .semantics { this.selected = selected }
-            .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 6.dp),
-    ) {
-        Text(
-            label,
-            color = if (selected) palette.selectionForeground.toComposeColor() else palette.text.toComposeColor(),
-            fontSize = 14.sp,
-            maxLines = 1,
-            softWrap = false,
-        )
-    }
 }
 
 @Composable
@@ -1124,13 +1087,51 @@ private fun SegmentedOptions(options: List<Pair<String, String>>, selectedId: St
                 Modifier
                     .clip(CircleShape)
                     .background(if (id == selectedId) palette.selectionBackground.toComposeColor() else Color.Transparent)
-                    .clickable { onSelect(id) }
+                    .semantics { selected = id == selectedId }
+                    .clickable(role = Role.RadioButton) { onSelect(id) }
                     .padding(horizontal = 12.dp, vertical = 9.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
                     label,
                     color = if (id == selectedId) palette.selectionForeground.toComposeColor() else palette.text.toComposeColor(),
+                    fontSize = 12.sp,
+                    maxLines = 1,
+                    softWrap = false,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SegmentedMultiOptions(
+    options: List<Pair<String, String>>,
+    selectedIds: Set<String>,
+    onToggle: (String) -> Unit,
+) {
+    val palette = LocalPalette.current
+    Row(
+        Modifier.horizontalScroll(rememberScrollState())
+            .clip(CircleShape)
+            .background(palette.surface.toComposeColor())
+            .border(1.dp, palette.border.toComposeColor(), CircleShape),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        options.forEach { (id, label) ->
+            val selected = id in selectedIds
+            Box(
+                Modifier
+                    .clip(CircleShape)
+                    .background(if (selected) palette.selectionBackground.toComposeColor() else Color.Transparent)
+                    .semantics { this.selected = selected }
+                    .clickable(role = Role.Checkbox) { onToggle(id) }
+                    .padding(horizontal = 12.dp, vertical = 9.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    label,
+                    color = if (selected) palette.selectionForeground.toComposeColor() else palette.text.toComposeColor(),
                     fontSize = 12.sp,
                     maxLines = 1,
                     softWrap = false,

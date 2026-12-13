@@ -301,7 +301,7 @@ private fun EntryMenuButton(b: ExplorerBody, e: BrowseEntry, tint: Color, size: 
     var open by remember { mutableStateOf(false) }
     Box {
         Tooltip(stringResource(R.string.more)) {
-            IconButton(onClick = { open = true }, modifier = Modifier.size(width = size, height = 36.dp)) {
+            IconButton(onClick = { open = true }, modifier = Modifier.size(width = size, height = size.coerceAtLeast(36.dp))) {
                 Icon(XnotesIcons.more, stringResource(R.string.more_for, b.label(e)), tint = tint, modifier = Modifier.size(17.dp))
             }
         }
@@ -471,7 +471,7 @@ internal fun FolderChipTile(b: ExplorerBody, e: BrowseEntry, height: Dp = 60.dp)
     }
 }
 
-/** A folder sorted in among file cards: the same outlined square with the folder's icon where a page would be, its name under it. */
+/** A folder card aligned with the file grid: icon, name, count, and overflow all sit inside one square. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun FolderCardTile(b: ExplorerBody, e: BrowseEntry) {
@@ -481,10 +481,14 @@ internal fun FolderCardTile(b: ExplorerBody, e: BrowseEntry) {
     val code = b.colorOf(e)?.let { codeTint(it, palette) }
     val accent = palette.accent.toComposeColor()
     val shape = MaterialTheme.shapes.medium
-    Column(
-        Modifier
+    Box(
+        Modifier.fillMaxWidth()
+            .aspectRatio(1f)
             .alpha(if (b.host.isCut(e)) 0.4f else 1f)
             .registered(b, e)
+            .clip(shape)
+            .background((if (active) palette.selectionBackground else palette.surface).toComposeColor())
+            .border(if (active) 2.dp else 1.dp, if (active) accent else (code ?: palette.border.toComposeColor()), shape)
             .combinedClickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
@@ -492,27 +496,48 @@ internal fun FolderCardTile(b: ExplorerBody, e: BrowseEntry) {
                 onLongClick = { b.host.onLongClick(e) },
             ),
     ) {
-        Box(
-            Modifier.fillMaxWidth().aspectRatio(if (b.view.thumb == ThumbShape.PAGE) 100f / 141f else 1f)
-                .clip(shape).background(palette.surface.toComposeColor())
-                .border(if (active) 2.dp else 1.dp, if (active) accent else (code ?: palette.border.toComposeColor()), shape),
-            contentAlignment = Alignment.Center,
+        Column(
+            Modifier.align(Alignment.Center).fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
         ) {
-            Icon(XnotesIcons.folder, null, tint = code ?: palette.textDim.toComposeColor(), modifier = Modifier.size(44.dp))
-            if (selecting) CheckRing(b.host.isSelected(e), Modifier.align(Alignment.TopStart).padding(8.dp))
-        }
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .heightIn(min = 50.dp)
-                .padding(start = 10.dp, end = 2.dp, top = 7.dp, bottom = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(b.label(e), color = palette.text.toComposeColor(), fontSize = 13.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(b.metaText(e), color = palette.textDim.toComposeColor(), fontSize = 11.5.sp, maxLines = 1)
+            Icon(
+                XnotesIcons.folder,
+                null,
+                tint = if (active) palette.selectionForeground.toComposeColor() else (code ?: palette.textDim.toComposeColor()),
+                modifier = Modifier.size(40.dp),
+            )
+            Spacer(Modifier.height(10.dp))
+            Text(
+                b.label(e),
+                color = if (active) palette.selectionForeground.toComposeColor() else palette.text.toComposeColor(),
+                fontSize = 13.5.sp,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center,
+            )
+            val count = b.metaOverride?.invoke(e) ?: b.counts[e.documentUri]?.let { itemsLabel(b.words, it) }.orEmpty()
+            if (count.isNotEmpty()) {
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    count,
+                    color = if (active) palette.selectionForeground.toComposeColor().copy(alpha = 0.78f) else palette.textDim.toComposeColor(),
+                    fontSize = 11.5.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.Center,
+                )
             }
-            if (!selecting) EntryMenuButton(b, e, palette.textDim.toComposeColor())
+        }
+        if (selecting) {
+            CheckRing(b.host.isSelected(e), Modifier.align(Alignment.TopStart).padding(8.dp))
+            IconButton(onClick = { b.host.onClick(e) }, modifier = Modifier.align(Alignment.TopEnd).size(48.dp)) {
+                Icon(XnotesIcons.more, null, tint = if (active) palette.selectionForeground.toComposeColor() else palette.textDim.toComposeColor(), modifier = Modifier.size(20.dp))
+            }
+        } else {
+            Box(Modifier.align(Alignment.TopEnd)) {
+                EntryMenuButton(b, e, if (active) palette.selectionForeground.toComposeColor() else palette.textDim.toComposeColor(), size = 48.dp)
+            }
         }
     }
 }

@@ -1677,7 +1677,10 @@ private fun ExplorerSection(
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Box {
                     var foldersOpen by remember { mutableStateOf(false) }
-                    ExplorerIcon(XnotesIcons.folder, stringResource(R.string.folder_navigation), barAccent) { foldersOpen = true }
+                    ExplorerIcon(
+                        XnotesIcons.folder, stringResource(R.string.folder_navigation), barAccent,
+                        buttonSize = 48.dp, iconSize = 24.dp,
+                    ) { foldersOpen = true }
                     DropdownMenu(expanded = foldersOpen, onDismissRequest = { foldersOpen = false }) {
                         MenuItem(stringResource(R.string.home), XnotesIcons.home, onClick = {
                             foldersOpen = false
@@ -1723,7 +1726,10 @@ private fun ExplorerSection(
                 var layoutMenuOpen by remember { mutableStateOf(false) }
                 var optionsOpen by remember { mutableStateOf(false) }
                 Box {
-                    ExplorerIcon(XnotesIcons.layoutGrid, stringResource(R.string.view_options), barAccent) { layoutMenuOpen = true }
+                    ExplorerIcon(
+                        XnotesIcons.layoutGrid, stringResource(R.string.view_options), barAccent,
+                        buttonSize = 48.dp, iconSize = 24.dp,
+                    ) { layoutMenuOpen = true }
                     DropdownMenu(expanded = layoutMenuOpen, onDismissRequest = { layoutMenuOpen = false }) {
                         layoutOptions.forEach { option ->
                             ChoiceMenuItem(option == layout, onClick = {
@@ -1771,7 +1777,10 @@ private fun ExplorerSection(
                     kindMenuOpen = false
                 }
                 Box {
-                    ExplorerIcon(XnotesIcons.filter, stringResource(R.string.filter_sort), barAccent) { filterMenuOpen = true }
+                    ExplorerIcon(
+                        XnotesIcons.filter, stringResource(R.string.filter_sort), barAccent,
+                        buttonSize = 48.dp, iconSize = 24.dp,
+                    ) { filterMenuOpen = true }
                     DropdownMenu(expanded = filterMenuOpen, onDismissRequest = { dismissFilterMenus() }) {
                         MenuItem(stringResource(R.string.sort_by), XnotesIcons.sort, more = true, onClick = {
                             filterMenuOpen = false
@@ -2069,7 +2078,7 @@ private fun ExplorerSection(
 }
 
 /** Height of the search pill (also its rounded-end radius via CircleShape), and the idle icon's width. */
-private val SEARCH_HEIGHT = 40.dp
+private val SEARCH_HEIGHT = 48.dp
 
 /**
  * The explorer's recursive name filter. Idle it's a bare magnifier like the header's other icons; tapped,
@@ -2113,13 +2122,13 @@ internal fun ExplorerSearchField(
             .then(if (liquidGlass) Modifier else Modifier.floatingBacking({ maxOf(open, lift()) }, CircleShape, surface, border, shadow = lift))
             .clip(CircleShape)
             .clickable(enabled = !expanded, role = Role.Button) { active = true }
-            .padding(horizontal = lerp(10.dp, 12.dp, open)),
+            .padding(horizontal = lerp(12.dp, 14.dp, open)),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(
             XnotesIcons.search, stringResource(R.string.search_notes),
             tint = if (liquidGlass) palette.accent.toComposeColor() else lerp(palette.text.toComposeColor(), palette.textDim.toComposeColor(), open),
-            modifier = Modifier.size(lerp(20.dp, 18.dp, open)),
+            modifier = Modifier.size(lerp(24.dp, 22.dp, open)),
         )
         if (expanded) {
             Spacer(Modifier.width(8.dp))
