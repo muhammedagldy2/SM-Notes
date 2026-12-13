@@ -6,6 +6,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -28,14 +29,15 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Checkbox
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -268,27 +270,27 @@ fun PreferencesPane(
             }
             // Below Android 12 nothing can blur behind the chrome, so glass is not offered there.
             if (Build.VERSION.SDK_INT >= 31) {
-                CheckRow(stringResource(R.string.pref_liquid_glass), prefs.liquidGlass) { updateHome(prefs.copy(liquidGlass = it)) }
+                SwitchRow(stringResource(R.string.pref_liquid_glass), prefs.liquidGlass) { updateHome(prefs.copy(liquidGlass = it)) }
                 if (prefs.liquidGlass) GlassIntensity(prefs.glassIntensity) { updateHome(prefs.copy(glassIntensity = it)) }
             }
-            CheckRow(stringResource(R.string.pref_start_fullscreen), editor.fullscreen) { editor.setFullscreenPref(it) }
-            CheckRow(stringResource(R.string.pref_open_in_tabs), prefs.openInTabs) { update(prefs.copy(openInTabs = it)) }
-            CheckRow(stringResource(R.string.pref_keep_screen_on), prefs.keepScreenOn) { update(prefs.copy(keepScreenOn = it)) }
+            SwitchRow(stringResource(R.string.pref_start_fullscreen), editor.fullscreen) { editor.setFullscreenPref(it) }
+            SwitchRow(stringResource(R.string.pref_open_in_tabs), prefs.openInTabs) { update(prefs.copy(openInTabs = it)) }
+            SwitchRow(stringResource(R.string.pref_keep_screen_on), prefs.keepScreenOn) { update(prefs.copy(keepScreenOn = it)) }
 
             HorizontalDivider(color = palette.border.toComposeColor())
             SectionTitle(stringResource(R.string.pref_input))
-            CheckRow(stringResource(R.string.pref_finger_draws), prefs.fingerDraws) { update(prefs.copy(fingerDraws = it)) }
-            CheckRow(stringResource(R.string.pref_scroll_momentum), prefs.scrollMomentum) { update(prefs.copy(scrollMomentum = it)) }
+            SwitchRow(stringResource(R.string.pref_finger_draws), prefs.fingerDraws) { update(prefs.copy(fingerDraws = it)) }
+            SwitchRow(stringResource(R.string.pref_scroll_momentum), prefs.scrollMomentum) { update(prefs.copy(scrollMomentum = it)) }
             FieldLabel(stringResource(R.string.pref_zoom_lock_pan))
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Chip(stringResource(R.string.pan_single), prefs.zoomLockPan == "single") { update(prefs.copy(zoomLockPan = "single")) }
-                Chip(stringResource(R.string.pan_two), prefs.zoomLockPan == "double") { update(prefs.copy(zoomLockPan = "double")) }
-                Chip(stringResource(R.string.pan_none), prefs.zoomLockPan == "none") { update(prefs.copy(zoomLockPan = "none")) }
-            }
-            CheckRow(stringResource(R.string.pref_detect_shapes), prefs.detectShapes) { update(prefs.copy(detectShapes = it)) }
+            SegmentedOptions(
+                listOf(
+                    "single" to stringResource(R.string.pan_single),
+                    "double" to stringResource(R.string.pan_two),
+                    "none" to stringResource(R.string.pan_none),
+                ),
+                prefs.zoomLockPan,
+            ) { update(prefs.copy(zoomLockPan = it)) }
+            SwitchRow(stringResource(R.string.pref_detect_shapes), prefs.detectShapes) { update(prefs.copy(detectShapes = it)) }
             val tapOptions = tapGestureOptions.map { (id, res) -> id to stringResource(res) }
             PenButtonRows(
                 stringResource(R.string.pref_pen_button_1),
@@ -301,7 +303,7 @@ fun PreferencesPane(
                 tapOptions, prefs.stylusButton2Tap, { update(prefs.copy(stylusButton2Tap = it)) },
             )
             if (listOf(prefs.penButtonTool, prefs.penButton2Tool).any { it == "eraser" || it == "pan" }) {
-                CheckRow(stringResource(R.string.pref_pen_button_hover), prefs.penButtonHover) {
+                SwitchRow(stringResource(R.string.pref_pen_button_hover), prefs.penButtonHover) {
                     update(prefs.copy(penButtonHover = it))
                 }
             }
@@ -313,7 +315,7 @@ fun PreferencesPane(
             OptionDropdown(tapOptions, prefs.threeFingerTap) { update(prefs.copy(threeFingerTap = it)) }
             FieldLabel(stringResource(R.string.pref_four_finger_tap))
             OptionDropdown(tapOptions, prefs.fourFingerTap) { update(prefs.copy(fourFingerTap = it)) }
-            CheckRow(stringResource(R.string.pref_volume_keys_turn_pages), prefs.volumeKeysTurnPages) { update(prefs.copy(volumeKeysTurnPages = it)) }
+            SwitchRow(stringResource(R.string.pref_volume_keys_turn_pages), prefs.volumeKeysTurnPages) { update(prefs.copy(volumeKeysTurnPages = it)) }
 
             HorizontalDivider(color = palette.border.toComposeColor())
             SectionTitle(stringResource(R.string.pref_new_notes))
@@ -368,7 +370,7 @@ fun PreferencesPane(
                     }
                 }
             }
-            CheckRow(stringResource(R.string.pref_hide_page_borders), prefs.hidePageBorders) {
+            SwitchRow(stringResource(R.string.pref_hide_page_borders), prefs.hidePageBorders) {
                 update(prefs.copy(hidePageBorders = it))
             }
             FieldLabel(stringResource(R.string.pref_side_margin_px, prefs.sideMargin.toInt()))
@@ -382,7 +384,7 @@ fun PreferencesPane(
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 SwatchCircles(editor, SwatchRole.PAPER, prefs.pageColor) { update(prefs.copy(pageColor = it)) }
             }
-            CheckRow(stringResource(R.string.pref_page_colour_follows_theme), prefs.pageColor == null) {
+            SwitchRow(stringResource(R.string.pref_page_colour_follows_theme), prefs.pageColor == null) {
                 update(prefs.copy(pageColor = if (it) null else editor.swatches(SwatchRole.PAPER).first()))
             }
 
@@ -408,15 +410,10 @@ fun PreferencesPane(
                 }
             }
             FieldLabel(stringResource(R.string.pref_sidebar_sections))
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                @Composable
-                fun section(label: String, on: Boolean, flip: () -> Preferences) =
-                    ExplorerChip(label, on, icon = if (on) XnotesIcons.check else XnotesIcons.plus) { updateHome(flip()) }
-                section(stringResource(R.string.recent), prefs.sidebarRecent) { prefs.copy(sidebarRecent = !prefs.sidebarRecent) }
-                section(stringResource(R.string.pinned), prefs.sidebarPinned) { prefs.copy(sidebarPinned = !prefs.sidebarPinned) }
-                section(stringResource(R.string.toolbar_colours), prefs.sidebarColours) { prefs.copy(sidebarColours = !prefs.sidebarColours) }
-                if (prefs.trashDays != 0) section(stringResource(R.string.trash), prefs.sidebarTrash) { prefs.copy(sidebarTrash = !prefs.sidebarTrash) }
-            }
+            SwitchRow(stringResource(R.string.recent), prefs.sidebarRecent) { updateHome(prefs.copy(sidebarRecent = it)) }
+            SwitchRow(stringResource(R.string.pinned), prefs.sidebarPinned) { updateHome(prefs.copy(sidebarPinned = it)) }
+            SwitchRow(stringResource(R.string.toolbar_colours), prefs.sidebarColours) { updateHome(prefs.copy(sidebarColours = it)) }
+            if (prefs.trashDays != 0) SwitchRow(stringResource(R.string.trash), prefs.sidebarTrash) { updateHome(prefs.copy(sidebarTrash = it)) }
             FieldLabel(stringResource(R.string.pref_home_opens_to))
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Chip(stringResource(R.string.top_folder), prefs.homeOpensTo == "top") { updateHome(prefs.copy(homeOpensTo = "top")) }
@@ -475,13 +472,13 @@ fun PreferencesPane(
                     }
                 }
             }
-            CheckRow(stringResource(R.string.pref_per_folder_views), prefs.perFolderViews) { updateHome(prefs.copy(perFolderViews = it)) }
-            CheckRow(stringResource(R.string.pref_show_folder_counts), prefs.showFolderCounts) { updateHome(prefs.copy(showFolderCounts = it)) }
-            CheckRow(stringResource(R.string.pref_show_extensions), prefs.showExtensions) { updateHome(prefs.copy(showExtensions = it)) }
+            SwitchRow(stringResource(R.string.pref_per_folder_views), prefs.perFolderViews) { updateHome(prefs.copy(perFolderViews = it)) }
+            SwitchRow(stringResource(R.string.pref_show_folder_counts), prefs.showFolderCounts) { updateHome(prefs.copy(showFolderCounts = it)) }
+            SwitchRow(stringResource(R.string.pref_show_extensions), prefs.showExtensions) { updateHome(prefs.copy(showExtensions = it)) }
 
             HorizontalDivider(color = palette.border.toComposeColor())
             SectionTitle(stringResource(R.string.pref_pdf_export))
-            CheckRow(stringResource(R.string.pref_pdf_heading_bookmarks), prefs.pdfHeadingBookmarks) {
+            SwitchRow(stringResource(R.string.pref_pdf_heading_bookmarks), prefs.pdfHeadingBookmarks) {
                 updateHome(prefs.copy(pdfHeadingBookmarks = it))
             }
 
@@ -537,7 +534,7 @@ fun PreferencesPane(
                 color = palette.textDim.toComposeColor(),
                 fontSize = 12.sp,
             )
-            CheckRow(stringResource(R.string.pref_disable_front_buffering), prefs.disableFrontBuffering) {
+            SwitchRow(stringResource(R.string.pref_disable_front_buffering), prefs.disableFrontBuffering) {
                 update(prefs.copy(disableFrontBuffering = it))
             }
             Text(
@@ -785,17 +782,14 @@ private fun PenButtonRows(
     tap: String,
     onTap: (String) -> Unit,
 ) {
-    val dim = LocalPalette.current.textDim.toComposeColor()
     FieldLabel(title)
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(stringResource(R.string.pen_button_hold), color = dim, fontSize = 12.sp, modifier = Modifier.widthIn(min = 44.dp))
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                penButtonOptions.forEach { (id, label) -> Chip(stringResource(label), hold == id) { onHold(id) } }
-            }
+            Text(stringResource(R.string.pen_button_hold), color = LocalPalette.current.textDim.toComposeColor(), fontSize = 12.sp, modifier = Modifier.widthIn(min = 44.dp))
+            SegmentedOptions(penButtonOptions.map { (id, label) -> id to stringResource(label) }, hold, onHold)
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(stringResource(R.string.pen_button_tap), color = dim, fontSize = 12.sp, modifier = Modifier.widthIn(min = 44.dp))
+            Text(stringResource(R.string.pen_button_tap), color = LocalPalette.current.textDim.toComposeColor(), fontSize = 12.sp, modifier = Modifier.widthIn(min = 44.dp))
             OptionDropdown(tapOptions, tap, onTap)
         }
     }
@@ -1105,11 +1099,44 @@ internal fun PageColorGridPopup(initial: Rgba?, onDismiss: () -> Unit, onPick: (
 }
 
 @Composable
-private fun CheckRow(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
-    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.clickable { onChange(!checked) }) {
-        Checkbox(checked = checked, onCheckedChange = onChange)
-        Spacer(Modifier.width(2.dp))
-        Text(label, color = LocalPalette.current.text.toComposeColor(), fontSize = 14.sp)
+private fun SwitchRow(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().toggleable(value = checked, role = Role.Switch, onValueChange = onChange),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(label, color = LocalPalette.current.text.toComposeColor(), fontSize = 14.sp, modifier = Modifier.weight(1f))
+        Switch(checked = checked, onCheckedChange = null)
+    }
+}
+
+@Composable
+private fun SegmentedOptions(options: List<Pair<String, String>>, selectedId: String, onSelect: (String) -> Unit) {
+    val palette = LocalPalette.current
+    Row(
+        Modifier.horizontalScroll(rememberScrollState())
+            .clip(CircleShape)
+            .background(palette.surface.toComposeColor())
+            .border(1.dp, palette.border.toComposeColor(), CircleShape),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        options.forEach { (id, label) ->
+            Box(
+                Modifier
+                    .clip(CircleShape)
+                    .background(if (id == selectedId) palette.selectionBackground.toComposeColor() else Color.Transparent)
+                    .clickable { onSelect(id) }
+                    .padding(horizontal = 12.dp, vertical = 9.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    label,
+                    color = if (id == selectedId) palette.selectionForeground.toComposeColor() else palette.text.toComposeColor(),
+                    fontSize = 12.sp,
+                    maxLines = 1,
+                    softWrap = false,
+                )
+            }
+        }
     }
 }
 

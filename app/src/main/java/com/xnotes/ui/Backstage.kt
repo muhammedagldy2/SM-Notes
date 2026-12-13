@@ -45,7 +45,6 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -55,7 +54,6 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExtendedFloatingActionButton
-import androidx.compose.material3.FloatingActionButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -741,10 +739,10 @@ private fun CreateButton(
     onCreateMode: (CreateMode) -> Unit,
     onImportPdf: () -> Unit,
     onExport: () -> Unit,
-    liquidGlass: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     var menuOpen by remember { mutableStateOf(false) }
+    val palette = LocalPalette.current
     val createLabel = stringResource(R.string.create_new)
     val exportLabel = stringResource(R.string.export_pdf_action)
     Box(modifier) {
@@ -752,23 +750,19 @@ private fun CreateButton(
         Tooltip(if (exporting) exportLabel else createLabel) {
             ExtendedFloatingActionButton(
                 text = {
-                    if (liquidGlass) Text(exportLabel, color = Color(0xFF121316)) else Text(exportLabel)
+                    Text(exportLabel, color = palette.onAccent.toComposeColor())
                 },
                 icon = {
                     Crossfade(exporting, label = "createButtonIcon") { e ->
                         val icon = if (e) XnotesIcons.pdfFile else XnotesIcons.edit
                         val desc = if (e) exportLabel else createLabel
-                        if (liquidGlass) {
-                            Icon(icon, desc, Modifier.size(24.dp), tint = Color(0xFF121316))
-                        } else {
-                            Icon(icon, desc, Modifier.size(24.dp))
-                        }
+                        Icon(icon, desc, Modifier.size(24.dp), tint = palette.onAccent.toComposeColor())
                     }
                 },
                 onClick = { if (exporting) onExport() else menuOpen = true },
                 expanded = exporting,
                 shape = CircleShape,
-                containerColor = if (liquidGlass) Color(0xFFCDA956) else FloatingActionButtonDefaults.containerColor,
+                containerColor = palette.accent.toComposeColor(),
             )
         }
         DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
@@ -1667,38 +1661,64 @@ private fun ExplorerSection(
                 }
             }
         }
-        val barAccent = if (liquidGlass) Color(0xFFCDA956) else palette.accent.toComposeColor()
-        val barEdge = if (liquidGlass) Color(0x66CDA956) else palette.border.toComposeColor()
-        Row(
+        val barAccent = palette.accent.toComposeColor()
+        val barEdge = palette.border.toComposeColor()
+        val capsuleWidth = (screenWidthDp - 24).coerceAtMost(320).coerceAtLeast(240).dp
+        Box(
             Modifier.align(Alignment.BottomCenter).imePadding().padding(horizontal = 12.dp, vertical = 16.dp)
+                .width(capsuleWidth)
                 .clip(CircleShape)
                 .then(
                     if (glassAvailable) Modifier.glass(CircleShape, sheet = true)
                     else Modifier.background(palette.surface.toComposeColor(), CircleShape).border(1.dp, barEdge, CircleShape)
                 )
                 .padding(horizontal = 8.dp, vertical = 5.dp),
-            verticalAlignment = Alignment.CenterVertically,
         ) {
-            ExplorerIcon(XnotesIcons.folder, stringResource(R.string.folder_navigation), barAccent, onClick = onShowSidebar)
-            CreateButton(
-                exporting = selection.isNotEmpty(),
-                onCreateMode = onCreateMode,
-                onImportPdf = calls.importPdf,
-                onExport = {
-                    val picked = selection.toList()
-                    val name = picked.singleOrNull()?.takeIf { it.isDir }?.name ?: stack.lastOrNull()?.second ?: rootName ?: context.getString(R.string.folder)
-                    calls.exportPdfs(picked, name) { selection.clear() }
-                },
-                liquidGlass = liquidGlass,
-            )
-            ExplorerSearchField(
-                query, { query = it },
-                expandedWidth = (
-                    screenWidthDp.dp - if (selection.isNotEmpty()) 278.dp else 328.dp
-                ).coerceIn(48.dp, 320.dp),
-                lift = liftNow,
-                liquidGlass = liquidGlass,
-            )
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Box {
+                    var foldersOpen by remember { mutableStateOf(false) }
+                    ExplorerIcon(XnotesIcons.folder, stringResource(R.string.folder_navigation), barAccent) { foldersOpen = true }
+                    DropdownMenu(expanded = foldersOpen, onDismissRequest = { foldersOpen = false }) {
+                        MenuItem(stringResource(R.string.home), XnotesIcons.home, onClick = {
+                            foldersOpen = false
+                            stack.clear()
+                            colorFilter = null
+                            kindFilter = null
+                            showRecent = false
+                            query = ""
+                            selection.clear()
+                            columnsPick = null
+                        })
+                        if (prefs.sidebarRecent) {
+                            MenuItem(stringResource(R.string.recent), XnotesIcons.clock, onClick = {
+                                foldersOpen = false
+                                stack.clear()
+                                colorFilter = null
+                                showRecent = true
+                                query = ""
+                                selection.clear()
+                                columnsPick = null
+                            })
+                        }
+                        val folders = entries.orEmpty().filter { it.isDir }
+                        if (folders.isNotEmpty()) {
+                            MenuDivider()
+                            folders.forEach { entry ->
+                                MenuItem(entry.name, XnotesIcons.folder, onClick = {
+                                    foldersOpen = false
+                                    openChain(entry.documentUri)
+                                })
+                            }
+                        }
+                    }
+                }
+                ExplorerSearchField(
+                    query, { query = it },
+                    expandedWidth = (capsuleWidth / 2 - 76.dp).coerceIn(48.dp, 320.dp),
+                    lift = liftNow,
+                    liquidGlass = liquidGlass,
+                )
+                Spacer(Modifier.weight(1f))
             if (selection.isEmpty()) {
                 var layoutMenuOpen by remember { mutableStateOf(false) }
                 var optionsOpen by remember { mutableStateOf(false) }
@@ -1717,7 +1737,7 @@ private fun ExplorerSection(
                                     Text(stringResource(option.labelRes), color = fg)
                                 }
                             }
-                        }
+                    }
                         MenuDivider()
                         MenuItem(stringResource(R.string.view_options), XnotesIcons.sliders, onClick = {
                             layoutMenuOpen = false
@@ -1773,7 +1793,7 @@ private fun ExplorerSection(
                                 Text(stringResource(R.string.include_subfolders), color = fg)
                             }
                         }
-                    }
+                        }
                     DropdownMenu(expanded = sortMenuOpen, onDismissRequest = { dismissFilterMenus() }) {
                         if (layout == ExplorerLayout.TIMELINE) {
                             listOf(true to R.string.sort_created, false to R.string.sort_modified).forEach { (created, label) ->
@@ -1808,10 +1828,19 @@ private fun ExplorerSection(
                         }
                     }
                 }
-                ExplorerIcon(XnotesIcons.sliders, stringResource(R.string.preferences), barAccent) {
-                    onSelectView(BackstageView.PREFERENCES)
-                }
             }
+        }
+        CreateButton(
+            exporting = selection.isNotEmpty(),
+            onCreateMode = onCreateMode,
+            onImportPdf = calls.importPdf,
+            onExport = {
+                val picked = selection.toList()
+                val name = picked.singleOrNull()?.takeIf { it.isDir }?.name ?: stack.lastOrNull()?.second ?: rootName ?: context.getString(R.string.folder)
+                calls.exportPdfs(picked, name) { selection.clear() }
+            },
+            modifier = Modifier.align(Alignment.Center),
+        )
         }
         // Registered after the floating search field, so Back clears the picks before closing search.
         if (selection.isNotEmpty()) BackHandler { selection.clear() }
@@ -2089,7 +2118,7 @@ internal fun ExplorerSearchField(
     ) {
         Icon(
             XnotesIcons.search, stringResource(R.string.search_notes),
-            tint = if (liquidGlass) Color(0xFFCDA956) else lerp(palette.text.toComposeColor(), palette.textDim.toComposeColor(), open),
+            tint = if (liquidGlass) palette.accent.toComposeColor() else lerp(palette.text.toComposeColor(), palette.textDim.toComposeColor(), open),
             modifier = Modifier.size(lerp(20.dp, 18.dp, open)),
         )
         if (expanded) {
@@ -2098,8 +2127,8 @@ internal fun ExplorerSearchField(
                 value = query,
                 onValueChange = onQueryChange,
                 singleLine = true,
-                textStyle = TextStyle(color = if (liquidGlass) Color(0xFFF4F1E8) else palette.text.toComposeColor(), fontSize = 14.sp),
-                cursorBrush = SolidColor(if (liquidGlass) Color(0xFFCDA956) else palette.accent.toComposeColor()),
+                textStyle = TextStyle(color = palette.text.toComposeColor(), fontSize = 14.sp),
+                cursorBrush = SolidColor(palette.accent.toComposeColor()),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                 keyboardActions = KeyboardActions(onSearch = { keyboard?.hide() }),
                 modifier = Modifier.weight(1f)
@@ -2117,7 +2146,7 @@ internal fun ExplorerSearchField(
             if (query.isNotEmpty()) {
                 Icon(
                     XnotesIcons.close, stringResource(R.string.clear_search),
-                    tint = if (liquidGlass) Color(0xFF8E9299) else palette.textDim.toComposeColor(),
+                    tint = palette.textDim.toComposeColor(),
                     modifier = Modifier.size(16.dp).clip(CircleShape)
                         .clickable { onQueryChange(""); focusManager.clearFocus() },
                 )
