@@ -172,8 +172,8 @@ import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.animateFloat
-import androidx.compose.foundation.shape.RectangleShape
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.RectangleShape
 
 /** Which pane the backstage shows on the right. */
 enum class BackstageView { HOME, PREFERENCES, ABOUT, TRASH }
