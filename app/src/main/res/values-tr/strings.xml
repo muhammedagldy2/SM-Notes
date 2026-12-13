@@ -608,6 +608,9 @@
     <string name="clear_clipboard">Panoyu temizle</string>
     <string name="more">Daha fazla</string>
     <string name="sort_by">Sıralama ölçütü</string>
+    <string name="folder_navigation">Klasörler</string>
+    <string name="filter_sort">Filtre ve sırala</string>
+    <string name="filter_type">Dosya türü</string>
     <string name="sort_name">Ad</string>
     <string name="sort_modified">Değiştirme tarihi</string>
     <string name="sort_size">Boyut</string>

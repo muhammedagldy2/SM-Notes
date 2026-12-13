@@ -8,7 +8,6 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.slideInHorizontally
@@ -23,7 +22,6 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.scrollBy
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.layout.Arrangement
@@ -47,6 +45,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -57,7 +56,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FloatingActionButtonDefaults
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -89,7 +87,6 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.layout
@@ -113,7 +110,6 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
@@ -240,8 +236,6 @@ private const val COMPACT_WIDTH_DP = 600
 /** Open/close animation duration for the sidebar drawer/pane and its scrim. */
 private const val SIDEBAR_ANIM_MS = 150
 
-private val SIDEBAR_WIDTH = 264.dp
-private val RAIL_WIDTH = 80.dp
 private val PANE_GUTTER = 16.dp
 private val DRAWER_WIDTH = 296.dp
 
@@ -252,9 +246,8 @@ private val SHEET_MARGIN = 8.dp
 private val ROW_INSET = 8.dp
 
 /**
- * The home-first layout: the explorer (or Preferences) fills the screen beside the sidebar. Wide
- * screens show either the full sidebar or its rail, remembered across launches; phones slide the
- * sidebar over the explorer from a hamburger.
+ * The home-first layout: the explorer fills the available width; folder navigation is an
+ * overlay drawer on every screen size.
  */
 @Composable
 private fun BackstageContent(
@@ -271,14 +264,11 @@ private fun BackstageContent(
     val palette = LocalPalette.current
     var createMode by remember { mutableStateOf(CreateMode.NONE) }
     var drawerOpen by remember { mutableStateOf(false) }
-    val railed = editor.backstageRail
     val prefs = remember(editor.prefsVersion) { editor.preferences }
     // Close animates only on a true dismiss (scrim, back); a command swaps the pane already composed
     // underneath, so it closes instantly.
     var animateClose by remember { mutableStateOf(true) }
     val dismissDrawer = { animateClose = true; drawerOpen = false }
-    val setRailed: (Boolean) -> Unit = { editor.showRail(it) }
-
     val selectView: (BackstageView) -> Unit = { v ->
         if (v == BackstageView.HOME) createMode = CreateMode.NONE
         onSelectView(v)
@@ -316,14 +306,10 @@ private fun BackstageContent(
     val activePin = if (view != BackstageView.HOME || explorerFolder == null || activeColor != null || recentActive) -1
     else pins.indexOfFirst { runCatching { editor.browseDocId(it.uri) }.getOrNull() == explorerFolder }
     val shownColors = if (prefs.sidebarColours) colors else emptyList()
-    // With Trash off it leaves the sidebar, once whatever was already in it is restored or emptied.
-    val trashCount = if (prefs.sidebarTrash && editor.browseRoot != null && (prefs.trashDays != 0 || editor.trashCount > 0)) editor.trashCount else -1
     LaunchedEffect(editor.browseRoot) { editor.browseRoot?.let { r -> withContext(Dispatchers.IO) { editor.purgeExpiredTrash(r, prefs.trashDays) } } }
-    // Kept while its inputs hold, so folding the sidebar never recomposes the rail or the sidebar.
     val showRecent = prefs.sidebarRecent && editor.browseRoot != null
-    val nav = remember(view, shownColors, activeColor, pins, activePin, trashCount, showRecent, recentActive) {
+    val nav = remember(view, shownColors, activeColor, pins, activePin, showRecent, recentActive) {
         SidebarNav(
-            view = view,
             homeSelected = view == BackstageView.HOME && activePin < 0 && activeColor == null && !recentActive,
             recent = if (!showRecent) null else recentActive,
             onRecent = { selectView(BackstageView.HOME); explorerNav = ExplorerNav(null, recent = true) },
@@ -331,9 +317,7 @@ private fun BackstageContent(
             activeColor = activeColor,
             pins = pins,
             activePin = activePin,
-            trashCount = trashCount,
             onHome = { selectView(BackstageView.HOME); explorerNav = ExplorerNav(null) },
-            onSelectView = selectView,
             onOpenColor = { selectView(BackstageView.HOME); explorerNav = ExplorerNav(null, it) },
             onRenameColor = { renamingColor = it },
             onForgetColor = { c -> scope.launch { withContext(Dispatchers.IO) { editor.setColorName(c, null) } } },
@@ -351,7 +335,7 @@ private fun BackstageContent(
     // explorer's own (more-nested) handler before this one ever sees the press.
     BackHandler {
         when {
-            compact && drawerOpen -> dismissDrawer()
+            drawerOpen -> dismissDrawer()
             // Preferences, About and Trash are sub-pages of Home: back lands on Home rather than leaving the app.
             view != BackstageView.HOME -> selectView(BackstageView.HOME)
             createMode != CreateMode.NONE -> createMode = CreateMode.NONE
@@ -359,69 +343,29 @@ private fun BackstageContent(
         }
     }
 
-    if (compact) {
-        Box(Modifier.fillMaxSize().background(palette.desk.toComposeColor())) {
-            BackstageMain(
-                Modifier.fillMaxSize(), editor, view, compact, drawerOpen, { animateClose = true; drawerOpen = true }, { selectView(BackstageView.HOME) },
-                calls, createMode, { createMode = it }, onImportCodeTheme, onImportFont, onBackup, link, { selectView(BackstageView.PREFERENCES) },
-            )
-            AnimatedVisibility(
-                visible = drawerOpen,
-                enter = fadeIn(animationSpec = tween(SIDEBAR_ANIM_MS)),
-                exit = if (animateClose) fadeOut(animationSpec = tween(SIDEBAR_ANIM_MS)) else ExitTransition.None,
-                modifier = Modifier.fillMaxSize(),
-            ) {
-                Box(Modifier.fillMaxSize().background(palette.materialColors.scrim.withAlpha(82).toComposeColor()).clickable { dismissDrawer() })
-            }
-            AnimatedVisibility(
-                visible = drawerOpen,
-                enter = slideInHorizontally(animationSpec = tween(SIDEBAR_ANIM_MS), initialOffsetX = { -it }),
-                exit = if (animateClose) slideOutHorizontally(animationSpec = tween(SIDEBAR_ANIM_MS), targetOffsetX = { -it }) else ExitTransition.None,
-            ) {
-                // Flush with the screen's edge, so only its open side is rounded.
-                val shape = MaterialTheme.shapes.large.copy(topStart = CornerSize(0.dp), bottomStart = CornerSize(0.dp))
-                BackstageSidebar(
-                    Modifier.width(DRAWER_WIDTH).background(palette.menuBg.toComposeColor(), shape).clip(shape).padding(vertical = SHEET_MARGIN),
-                    nav, dismissDrawer,
-                )
-            }
+    Box(Modifier.fillMaxSize().background(palette.desk.toComposeColor())) {
+        BackstageMain(
+            Modifier.fillMaxSize(), editor, view, compact, drawerOpen, { animateClose = true; drawerOpen = true }, { selectView(BackstageView.HOME) },
+            calls, createMode, { createMode = it }, onImportCodeTheme, onImportFont, onBackup, link, selectView,
+        )
+        AnimatedVisibility(
+            visible = drawerOpen,
+            enter = fadeIn(animationSpec = tween(SIDEBAR_ANIM_MS)),
+            exit = if (animateClose) fadeOut(animationSpec = tween(SIDEBAR_ANIM_MS)) else ExitTransition.None,
+            modifier = Modifier.fillMaxSize(),
+        ) {
+            Box(Modifier.fillMaxSize().background(palette.materialColors.scrim.withAlpha(82).toComposeColor()).clickable { dismissDrawer() })
         }
-    } else {
-        // Expanding pushes the explorer along with the panel; collapsing hands it the room at once and the panel
-        // folds away over it, as the old sidebar did, since resizing the grid on every frame is what a fold costs.
-        // The width is read only in layout, so neither direction recomposes anything.
-        val width = animateDpAsState(if (railed) RAIL_WIDTH else SIDEBAR_WIDTH, tween(SIDEBAR_ANIM_MS), label = "sidebarWidth")
-        Box(Modifier.fillMaxSize().background(palette.desk.toComposeColor())) {
-            // A navigation surface is always on screen here, so the panes never need their own menu button.
-            BackstageMain(
-                Modifier.fillMaxSize().layout { measurable, constraints ->
-                    val inset = (if (railed) RAIL_WIDTH else width.value).roundToPx().coerceIn(0, constraints.maxWidth)
-                    val w = constraints.maxWidth - inset
-                    val placeable = measurable.measure(constraints.copy(minWidth = w, maxWidth = w))
-                    layout(constraints.maxWidth, placeable.height) { placeable.place(inset, 0) }
-                },
-                editor, view, compact, true, { setRailed(false) }, { selectView(BackstageView.HOME) },
-                calls, createMode, { createMode = it }, onImportCodeTheme, onImportFont, onBackup, link, { selectView(BackstageView.PREFERENCES) },
+        AnimatedVisibility(
+            visible = drawerOpen,
+            enter = slideInHorizontally(animationSpec = tween(SIDEBAR_ANIM_MS), initialOffsetX = { -it }),
+            exit = if (animateClose) slideOutHorizontally(animationSpec = tween(SIDEBAR_ANIM_MS), targetOffsetX = { -it }) else ExitTransition.None,
+        ) {
+            val shape = MaterialTheme.shapes.large.copy(topStart = CornerSize(0.dp), bottomStart = CornerSize(0.dp))
+            BackstageSidebar(
+                Modifier.width(DRAWER_WIDTH).background(palette.menuBg.toComposeColor(), shape).clip(shape).padding(vertical = SHEET_MARGIN),
+                nav, dismissDrawer,
             )
-            // Both stay composed so a fold never pays to build one; only the current one is measured and placed.
-            Layout(
-                content = {
-                    BackstageRail(Modifier.width(RAIL_WIDTH - SHEET_MARGIN), nav) { setRailed(false) }
-                    BackstageSidebar(Modifier.width(SIDEBAR_WIDTH - SHEET_MARGIN), nav) { setRailed(true) }
-                },
-                modifier = Modifier
-                    .fillMaxHeight()
-                    .layout { measurable, constraints ->
-                        val w = width.value.roundToPx().coerceIn(constraints.minWidth, constraints.maxWidth)
-                        val placeable = measurable.measure(constraints.copy(minWidth = w, maxWidth = w))
-                        layout(w, placeable.height) { placeable.place(0, 0) }
-                    }
-                    .padding(start = SHEET_MARGIN, top = SHEET_MARGIN, bottom = SHEET_MARGIN)
-                    .floatingBar(),
-            ) { measurables, constraints ->
-                val shown = measurables[if (railed) 0 else 1].measure(Constraints(maxHeight = constraints.maxHeight, minHeight = constraints.maxHeight))
-                layout(constraints.maxWidth, constraints.maxHeight) { shown.place(0, 0) }
-            }
         }
     }
 }
@@ -436,9 +380,8 @@ private class ExplorerLink(
     val onPlace: (folderDocId: String?, color: Rgba?, recent: Boolean) -> Unit,
 )
 
-/** What the sidebar and its rail show and do, shared so the two never drift apart. */
+/** What the folder drawer shows and does. */
 private class SidebarNav(
-    val view: BackstageView,
     val homeSelected: Boolean,
     /** Whether Recent is showing; null leaves Recent out of the sidebar. */
     val recent: Boolean?,
@@ -449,10 +392,7 @@ private class SidebarNav(
     val pins: List<PinnedFolder>,
     /** Index into [pins] of the folder the explorer is showing, or -1. */
     val activePin: Int,
-    /** How many items wait in Trash, or -1 to leave Trash out of the sidebar. */
-    val trashCount: Int,
     val onHome: () -> Unit,
-    val onSelectView: (BackstageView) -> Unit,
     val onOpenColor: (Rgba) -> Unit,
     val onRenameColor: (Rgba) -> Unit,
     val onForgetColor: (Rgba) -> Unit,
@@ -501,50 +441,6 @@ private fun BackstageSidebar(modifier: Modifier, nav: SidebarNav, onCollapse: ()
                 }
             }
         }
-        RailDivider()
-        if (nav.trashCount >= 0) {
-            Command(XnotesIcons.trash, stringResource(R.string.trash), selected = nav.view == BackstageView.TRASH, count = nav.trashCount.takeIf { it > 0 }?.toString()) {
-                nav.onSelectView(BackstageView.TRASH)
-            }
-        }
-        Command(XnotesIcons.sliders, stringResource(R.string.preferences), selected = nav.view == BackstageView.PREFERENCES) { nav.onSelectView(BackstageView.PREFERENCES) }
-        Command(XnotesIcons.info, stringResource(R.string.about), selected = nav.view == BackstageView.ABOUT) { nav.onSelectView(BackstageView.ABOUT) }
-    }
-}
-
-/** The sidebar collapsed to icons on wide screens, on the same floating sheet; its menu button expands it back. */
-@Composable
-private fun BackstageRail(modifier: Modifier, nav: SidebarNav, onExpand: () -> Unit) {
-    val palette = LocalPalette.current
-    Column(
-        modifier.fillMaxHeight().padding(vertical = 8.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Tooltip(stringResource(R.string.expand_sidebar), side = TipSide.RIGHT) {
-            IconButton(onClick = onExpand, modifier = Modifier.size(48.dp)) {
-                Icon(XnotesIcons.menu, stringResource(R.string.expand_sidebar), tint = palette.text.toComposeColor(), modifier = Modifier.size(24.dp))
-            }
-        }
-        Spacer(Modifier.height(6.dp))
-        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.CenterHorizontally) {
-            RailItem(XnotesIcons.home, stringResource(R.string.home), selected = nav.homeSelected) { nav.onHome() }
-            nav.recent?.let { on -> RailItem(XnotesIcons.clock, stringResource(R.string.recent), selected = on) { nav.onRecent() } }
-            if (nav.pins.isNotEmpty()) Spacer(Modifier.height(8.dp))
-            nav.pins.forEachIndexed { i, pin ->
-                key(pin.uri) {
-                    var menuOpen by remember { mutableStateOf(false) }
-                    Box {
-                        RailItem(XnotesIcons.folder, pin.name, selected = i == nav.activePin, labelled = true, onLongClick = { menuOpen = true }) { nav.onOpenPin(pin) }
-                        DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                            MenuItem(stringResource(R.string.unpin_from_sidebar), XnotesIcons.pin, onClick = { menuOpen = false; nav.onUnpin(pin) })
-                        }
-                    }
-                }
-            }
-        }
-        if (nav.trashCount >= 0) RailItem(XnotesIcons.trash, stringResource(R.string.trash), selected = nav.view == BackstageView.TRASH) { nav.onSelectView(BackstageView.TRASH) }
-        RailItem(XnotesIcons.sliders, stringResource(R.string.preferences), selected = nav.view == BackstageView.PREFERENCES) { nav.onSelectView(BackstageView.PREFERENCES) }
-        RailItem(XnotesIcons.info, stringResource(R.string.about), selected = nav.view == BackstageView.ABOUT) { nav.onSelectView(BackstageView.ABOUT) }
     }
 }
 
@@ -565,7 +461,7 @@ private fun BackstageMain(
     onImportFont: () -> Unit,
     onBackup: (Boolean) -> Unit,
     link: ExplorerLink,
-    onOpenPreferences: () -> Unit,
+    onSelectView: (BackstageView) -> Unit,
 ) {
     val palette = LocalPalette.current
     Column(modifier) {
@@ -591,18 +487,17 @@ private fun BackstageMain(
                 }
             }
         }
-        Box(Modifier.weight(1f).fillMaxWidth().padding(start = PANE_GUTTER, end = PANE_GUTTER, top = 4.dp, bottom = 12.dp)) {
+        val paneGutter = if (view == BackstageView.HOME) 8.dp else PANE_GUTTER
+        Box(Modifier.weight(1f).fillMaxWidth().padding(start = paneGutter, end = paneGutter, top = 4.dp, bottom = 12.dp)) {
             when (view) {
-                BackstageView.HOME -> HomePane(editor, calls, createMode, onCreateMode, sidebarOpen, onShowSidebar, link)
+                BackstageView.HOME -> HomePane(editor, calls, createMode, onCreateMode, sidebarOpen, onShowSidebar, link, onSelectView)
                 BackstageView.PREFERENCES -> PreferencesPane(editor, compact, sidebarOpen, onShowSidebar, onBackToHome, onImportCodeTheme, onImportFont, onBackup)
-                BackstageView.TRASH -> TrashPane(editor, sidebarOpen, onShowSidebar, onOpenPreferences)
+                BackstageView.TRASH -> TrashPane(editor, sidebarOpen, onShowSidebar) { onSelectView(BackstageView.PREFERENCES) }
                 BackstageView.ABOUT -> AboutPane()
             }
         }
     }
 }
-
-// --- left rail ---
 
 /** A sidebar row's pill, inset in the sheet on the usual 48dp pitch and filled when [selected]; the caller adds its click and content padding. */
 @Composable
@@ -639,41 +534,6 @@ private fun Command(icon: ImageVector, label: String, selected: Boolean = false,
         )
         if (count != null) Text(count, color = palette.textDim.toComposeColor(), fontSize = 13.sp)
     }
-}
-
-/** One rail destination: an icon in a pill that fills when selected. Only [labelled] ones show their name beneath; the rest name themselves in a tip. */
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
-private fun RailItem(icon: ImageVector, label: String, selected: Boolean = false, labelled: Boolean = false, onLongClick: (() -> Unit)? = null, onClick: () -> Unit) {
-    val palette = LocalPalette.current
-    val pill = MaterialTheme.shapes.large
-    val item = @Composable {
-        Column(
-            Modifier.fillMaxWidth().combinedClickable(onClick = onClick, onLongClick = onLongClick).padding(top = if (labelled) 6.dp else 8.dp, bottom = 8.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Box(
-                Modifier.size(width = 56.dp, height = 32.dp).clip(pill)
-                    .background(if (selected) palette.selectionBackground.toComposeColor() else Color.Transparent),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(icon, if (labelled) null else label, tint = (if (selected) palette.selectionForeground else palette.accent).toComposeColor(), modifier = Modifier.size(20.dp))
-            }
-            if (labelled) {
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    label,
-                    color = palette.text.toComposeColor(),
-                    fontSize = 11.sp,
-                    fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(horizontal = 4.dp),
-                )
-            }
-        }
-    }
-    if (labelled) item() else Tooltip(label, side = TipSide.RIGHT) { item() }
 }
 
 /** A small caption over a group of sidebar rows. */
@@ -772,11 +632,6 @@ private fun PinnedCommand(label: String, selected: Boolean, onClick: () -> Unit,
     }
 }
 
-@Composable
-private fun RailDivider() {
-    HorizontalDivider(color = LocalPalette.current.border.toComposeColor(), modifier = Modifier.padding(horizontal = ROW_INSET, vertical = 8.dp))
-}
-
 /** One row of the explorer's "Sort by" menu: a check and direction arrow mark the active field. */
 @Composable
 private fun SortOption(
@@ -854,12 +709,13 @@ private fun HomePane(
     sidebarOpen: Boolean,
     onShowSidebar: () -> Unit,
     link: ExplorerLink,
+    onSelectView: (BackstageView) -> Unit,
 ) {
     val focusManager = LocalFocusManager.current
     // A tap on empty space anywhere in the pane drops focus from the search field, dismissing it
     // (children like tiles and buttons consume their own taps, so this only fires "outside").
     Box(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures { focusManager.clearFocus() } }) {
-        ExplorerSection(editor, calls, createMode, onCreateMode, sidebarOpen, onShowSidebar, link)
+        ExplorerSection(editor, calls, createMode, onCreateMode, sidebarOpen, onShowSidebar, link, onSelectView)
     }
 }
 
@@ -933,6 +789,7 @@ private fun ExplorerSection(
     sidebarOpen: Boolean,
     onShowSidebar: () -> Unit,
     link: ExplorerLink,
+    onSelectView: (BackstageView) -> Unit,
 ) {
     val palette = LocalPalette.current
     val liquidGlass = LocalGlassLook.current.on
@@ -960,6 +817,16 @@ private fun ExplorerSection(
                     Spacer(Modifier.width(4.dp))
                     Text(stringResource(R.string.app_name), color = palette.text.toComposeColor(), fontWeight = FontWeight.Bold, fontSize = 20.sp)
                 }
+                Spacer(Modifier.weight(1f))
+                var moreOpen by remember { mutableStateOf(false) }
+                Box {
+                    ExplorerIcon(XnotesIcons.more, stringResource(R.string.more)) { moreOpen = true }
+                    DropdownMenu(expanded = moreOpen, onDismissRequest = { moreOpen = false }) {
+                        MenuItem(stringResource(R.string.trash), XnotesIcons.trash, onClick = { moreOpen = false; onSelectView(BackstageView.TRASH) })
+                        MenuItem(stringResource(R.string.about), XnotesIcons.info, onClick = { moreOpen = false; onSelectView(BackstageView.ABOUT) })
+                        MenuItem(stringResource(R.string.preferences), XnotesIcons.sliders, onClick = { moreOpen = false; onSelectView(BackstageView.PREFERENCES) })
+                    }
+                }
             }
             Column(Modifier.weight(1f).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                 Spacer(Modifier.weight(1f))
@@ -984,7 +851,7 @@ private fun ExplorerSection(
     val screenWidthDp = LocalConfiguration.current.screenWidthDp
     val compactScreen = screenWidthDp < COMPACT_WIDTH_DP
     // The pane's width with the rail beside it (a compact screen's drawer covers it instead), so folding the sidebar never reflows the gallery.
-    val railedWidth = screenWidthDp.dp - (if (compactScreen) 0.dp else RAIL_WIDTH) - PANE_GUTTER * 2
+    val availableContentWidth = screenWidthDp.dp - PANE_GUTTER * 2
     val prefs = remember(editor.prefsVersion) { editor.preferences }
     val rootDocId = remember(root) { editor.browseRootDocId(root) }
     val stack = remember(root) { mutableStateListOf<Pair<String, String>>() }
@@ -1096,8 +963,8 @@ private fun ExplorerSection(
         compactScreen && view.layout == ExplorerLayout.COLUMNS -> ExplorerLayout.LIST
         else -> view.layout
     }
-    val switcherLayouts = prefs.switcherLayouts.filter { !(compactScreen && it == ExplorerLayout.COLUMNS) }
-
+    val layoutOptions = (prefs.switcherLayouts + ExplorerLayout.entries).distinct()
+        .filterNot { compactScreen && it == ExplorerLayout.COLUMNS }
     // Listing. Re-keyed on each return to Home so coming back from the editor re-queries the folder, picking up
     // the just-closed note's new mtime (its tile refreshes) and any newly created/discovered items.
     val entries by produceState(editor.cachedChildren(root, currentDocId), root, currentDocId, refreshKey, editor.tabs.homeEpoch, editor.treeVersion) {
@@ -1446,81 +1313,9 @@ private fun ExplorerSection(
     val liftNow: () -> Float = remember(headerLift) { { headerLift.value } }
     val floatFill = palette.surface.toComposeColor()
     val floatEdge = palette.border.toComposeColor()
-    // The chip row is the files' first row, so it scrolls away with them; under the pinned selection bar it stays empty.
-    val chipRow: @Composable (Dp) -> Unit = { height ->
-        Box(Modifier.fillMaxWidth().height(height).padding(top = 8.dp)) {
-            if (selection.isEmpty()) {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    FittedChipRow(Modifier.weight(1f)) { labelled ->
-                        if (layout == ExplorerLayout.TIMELINE) {
-                            var byOpen by remember { mutableStateOf(false) }
-                            Box {
-                                ExplorerChip(if (view.timelineByCreated) stringResource(R.string.sort_created) else stringResource(R.string.sort_modified), true, icon = XnotesIcons.sort, trailing = XnotesIcons.chevronDown, labelled = labelled) { byOpen = true }
-                                DropdownMenu(expanded = byOpen, onDismissRequest = { byOpen = false }) {
-                                    listOf(true to stringResource(R.string.sort_created), false to stringResource(R.string.sort_modified)).forEach { (created, label) ->
-                                        ChoiceMenuItem(created == view.timelineByCreated, onClick = { byOpen = false; setView(view.copy(timelineByCreated = created)) }) { fg ->
-                                            Text(label, color = fg)
-                                        }
-                                    }
-                                }
-                            }
-                            ExplorerChip(stringResource(R.string.include_subfolders), includeSubfolders, icon = XnotesIcons.folder) { includeSubfolders = !includeSubfolders }
-                        } else if (layout != ExplorerLayout.LIST && layout != ExplorerLayout.COLUMNS && !showRecent) {
-                            var sortOpen by remember { mutableStateOf(false) }
-                            Box {
-                                ExplorerChip(sortLabel(view.sortKey), true, icon = XnotesIcons.sort, trailing = if (view.descending) XnotesIcons.arrowDown else XnotesIcons.arrowUp, labelled = labelled) { sortOpen = true }
-                                DropdownMenu(expanded = sortOpen, onDismissRequest = { sortOpen = false }) {
-                                    val pick: (ExplorerSortKey, Boolean) -> Unit = { k, d -> sortOpen = false; setView(view.copy(sortKey = k, descending = d)) }
-                                    ExplorerSortKey.entries.forEach { k -> SortOption(sortLabel(k), k, view.sortKey, view.descending, pick) }
-                                }
-                            }
-                        }
-                        if (layout != ExplorerLayout.TIMELINE && layout != ExplorerLayout.COLUMNS && !showRecent) {
-                            var groupOpen by remember { mutableStateOf(false) }
-                            Box {
-                                val grouped = view.groupBy != GroupBy.NONE
-                                ExplorerChip(stringResource(view.groupBy.chipRes), grouped, icon = XnotesIcons.layers, trailing = XnotesIcons.chevronDown, labelled = labelled) { groupOpen = true }
-                                DropdownMenu(expanded = groupOpen, onDismissRequest = { groupOpen = false }) {
-                                    GroupBy.entries.forEach { g ->
-                                        ChoiceMenuItem(g == view.groupBy, onClick = { groupOpen = false; setView(view.copy(groupBy = g)) }) { fg ->
-                                            Text(stringResource(g.labelRes), color = fg)
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                        var kindOpen by remember { mutableStateOf(false) }
-                        Box {
-                            val k = kindFilter
-                            ExplorerChip(k?.let { words.kinds(it) } ?: stringResource(R.string.all_kinds), k != null, icon = XnotesIcons.filter, trailing = XnotesIcons.chevronDown, labelled = labelled) { kindOpen = true }
-                            DropdownMenu(expanded = kindOpen, onDismissRequest = { kindOpen = false }) {
-                                (listOf<EntryKind?>(null) + listOf(EntryKind.NOTE, EntryKind.PDF, EntryKind.CANVAS)).forEach { option ->
-                                    ChoiceMenuItem(option == kindFilter, onClick = { kindOpen = false; kindFilter = option }) { fg ->
-                                        Text(option?.let { words.kinds(it) } ?: stringResource(R.string.all_kinds), color = fg)
-                                    }
-                                }
-                            }
-                        }
-                        clipboard?.let { clip ->
-                            ExplorerChip(pluralStringResource(R.plurals.paste_items, clip.entries.size, clip.entries.size), true, icon = XnotesIcons.paste) { paste(clip) }
-                            ExplorerIcon(XnotesIcons.close, stringResource(R.string.clear_clipboard), palette.textDim.toComposeColor()) { clipboard = null }
-                        }
-                    }
-                    Spacer(Modifier.width(8.dp))
-                    val files = arranged.orEmpty().count { !it.isDir }
-                    val folders = arranged.orEmpty().count { it.isDir }
-                    val label = if (layout == ExplorerLayout.TIMELINE) {
-                        val m = shownMonth
-                        val n = arranged.orEmpty().count { !it.isDir && view.timelineTime(it) > 0 && YearMonth.from(java.time.Instant.ofEpochMilli(view.timelineTime(it)).atZone(ZoneId.systemDefault())) == m }
-                        pluralStringResource(if (view.timelineByCreated) R.plurals.notes_created_in else R.plurals.notes_saved_in, n, n, words.month(m.month))
-                    } else {
-                        val size = if (layout == ExplorerLayout.LIST) arranged.orEmpty().filterNot { it.isDir }.sumOf { it.size }.takeIf { it > 0 }?.let { formatSize(it) } else null
-                        listOfNotNull(countsLabel(words, folders, files).ifEmpty { null }, size).joinToString(" · ")
-                    }
-                    Text(label, color = palette.textDim.toComposeColor(), fontSize = 12.5.sp, maxLines = 1, modifier = Modifier.padding(end = 4.dp))
-                }
-            }
-        }
+    // Filtering and sorting live in the floating controls; these bodies no longer reserve a chip row.
+    val chipRow: @Composable (Dp) -> Unit = { _ ->
+        Spacer(Modifier.fillMaxWidth().height(0.dp))
     }
 
     val viewNow = rememberUpdatedState(view)
@@ -1667,7 +1462,7 @@ private fun ExplorerSection(
                     } })
                 }
                 layout == ExplorerLayout.GRID -> GridBody(body, gridState, gridColumns(screenWidthDp, view.tileSize), chipRow, gridTop, Modifier.fillMaxSize())
-                layout == ExplorerLayout.GALLERY -> GalleryBody(body, galleryState, galleryColumns(railedWidth, view.tileSize), chipRow, gridTop, Modifier.fillMaxSize())
+                layout == ExplorerLayout.GALLERY -> GalleryBody(body, galleryState, galleryColumns(availableContentWidth, view.tileSize), chipRow, gridTop, Modifier.fillMaxSize())
                 layout == ExplorerLayout.LIST -> BoxWithConstraints(Modifier.fillMaxSize()) {
                     ListBody(
                         body, listState, wide = maxWidth >= 720.dp,
@@ -1715,128 +1510,71 @@ private fun ExplorerSection(
                 DragPreview(editor, dragItems, sz, Modifier.offset { IntOffset(dx.roundToInt(), dy.roundToInt()) })
             }
         }
-        // The header floats over the files; its controls take on their own backing once files slide under them.
+        // The header floats over the files; navigation and view controls live in the bottom glass capsule.
         Column(Modifier.fillMaxWidth()) {
-            // Header: time-based greeting and activity first, then the current folder and view controls.
-            BoxWithConstraints(Modifier.fillMaxWidth()) {
-                val wide = maxWidth >= 760.dp
-                Column(Modifier.fillMaxWidth().height(EXPLORER_HEADER)) {
-                    Row(Modifier.fillMaxWidth().height(64.dp), verticalAlignment = Alignment.CenterVertically) {
-                        if (!sidebarOpen) Spacer(Modifier.width(48.dp))
-                        Column(Modifier.weight(1f)) {
-                            Text(
-                                stringResource(greetingResource(currentHour)),
-                                color = palette.text.toComposeColor(),
-                                fontSize = 23.sp,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            val localDate = LocalDate.now()
-                            val locale = LocalConfiguration.current.locales[0]
-                            val monthName = remember(localDate.month, locale) {
-                                java.time.format.DateTimeFormatter.ofPattern("MMMM", locale).format(localDate)
-                                    .replaceFirstChar { if (it.isLowerCase()) it.titlecase(locale) else it.toString() }
-                            }
-                            val dateLabel = remember(localDate, locale) {
-                                java.time.format.DateTimeFormatter.ofPattern("d MMMM EEEE", locale).format(localDate)
-                                    .replaceFirstChar { if (it.isLowerCase()) it.titlecase(locale) else it.toString() }
-                            }
-                            val month = YearMonth.from(localDate)
-                            val monthlyNotes = entries.orEmpty().count { entry ->
-                                !entry.isDir && entry.created > 0 &&
-                                    YearMonth.from(java.time.Instant.ofEpochMilli(entry.created).atZone(ZoneId.systemDefault())) == month
-                            }
-                            Text(
-                                stringResource(R.string.home_month_summary, monthName, monthlyNotes, dateLabel),
-                                color = Color(0xFF8E9299),
-                                fontSize = 11.sp,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
+            val localDate = LocalDate.now()
+            val locale = LocalConfiguration.current.locales[0]
+            val monthName = remember(localDate.month, locale) {
+                java.time.format.DateTimeFormatter.ofPattern("MMMM", locale).format(localDate)
+                    .replaceFirstChar { if (it.isLowerCase()) it.titlecase(locale) else it.toString() }
+            }
+            val dateLabel = remember(localDate, locale) {
+                java.time.format.DateTimeFormatter.ofPattern("d MMMM EEEE", locale).format(localDate)
+                    .replaceFirstChar { if (it.isLowerCase()) it.titlecase(locale) else it.toString() }
+            }
+            val month = YearMonth.from(localDate)
+            val monthlyNotes = entries.orEmpty().count { entry ->
+                !entry.isDir && entry.created > 0 &&
+                    YearMonth.from(java.time.Instant.ofEpochMilli(entry.created).atZone(ZoneId.systemDefault())) == month
+            }
+            val files = arranged.orEmpty().count { !it.isDir }
+            val folders = arranged.orEmpty().count { it.isDir }
+            val fileCount = if (layout == ExplorerLayout.TIMELINE) {
+                val count = arranged.orEmpty().count {
+                    !it.isDir && view.timelineTime(it) > 0 &&
+                        YearMonth.from(java.time.Instant.ofEpochMilli(view.timelineTime(it)).atZone(ZoneId.systemDefault())) == shownMonth
+                }
+                pluralStringResource(
+                    if (view.timelineByCreated) R.plurals.notes_created_in else R.plurals.notes_saved_in,
+                    count, count, words.month(shownMonth.month),
+                )
+            } else countsLabel(words, folders, files)
+
+            var moreOpen by remember { mutableStateOf(false) }
+            Box(Modifier.fillMaxWidth().height(EXPLORER_HEADER), contentAlignment = Alignment.CenterStart) {
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            stringResource(greetingResource(currentHour)),
+                            color = palette.text.toComposeColor(),
+                            fontSize = 30.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Spacer(Modifier.height(3.dp))
+                        Text(
+                            stringResource(R.string.home_month_summary, monthName, monthlyNotes, dateLabel),
+                            color = Color(0xFF8E9299),
+                            fontSize = 14.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
                     }
-                    Row(Modifier.fillMaxWidth().weight(1f), verticalAlignment = Alignment.CenterVertically) {
-                    if (!sidebarOpen) {
-                        Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
-                            Tooltip(stringResource(R.string.show_sidebar)) {
-                                Box(
-                                    Modifier.size(40.dp).floatingBacking(liftNow, CircleShape, floatFill, floatEdge)
-                                        .clip(CircleShape).clickable(role = Role.Button, onClick = onShowSidebar),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Icon(XnotesIcons.menu, stringResource(R.string.show_sidebar), tint = palette.text.toComposeColor(), modifier = Modifier.size(24.dp))
-                                }
-                            }
-                        }
+                    if (fileCount.isNotEmpty()) {
+                        Text(fileCount, color = palette.textDim.toComposeColor(), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 112.dp))
+                        Spacer(Modifier.width(4.dp))
                     }
-                    Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
-                        Box(Modifier.height(40.dp).floatingBacking(liftNow, CircleShape, floatFill, floatEdge).liftPadding(liftNow, 14.dp), contentAlignment = Alignment.CenterStart) {
-                            val filter = colorFilter
-                            if (showRecent) Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(XnotesIcons.clock, null, tint = palette.accent.toComposeColor(), modifier = Modifier.size(18.dp))
-                                Spacer(Modifier.width(8.dp))
-                                Text(stringResource(R.string.recent), color = palette.text.toComposeColor(), fontSize = 15.sp, fontWeight = FontWeight.Medium, maxLines = 1)
-                                Spacer(Modifier.width(6.dp))
-                                Text(stringResource(R.string.opened_on_device), color = palette.textDim.toComposeColor(), fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-                                if (!recents.isNullOrEmpty()) {
-                                    Text(
-                                        stringResource(R.string.clear), color = palette.accent.toComposeColor(), fontSize = 13.5.sp, fontWeight = FontWeight.Medium,
-                                        modifier = Modifier.padding(start = 6.dp).clip(MaterialTheme.shapes.extraSmall).clickable { editor.clearRecents() }.padding(horizontal = 6.dp, vertical = 4.dp),
-                                    )
-                                }
-                            } else if (filter != null) Row(verticalAlignment = Alignment.CenterVertically) {
-                                Box(Modifier.size(12.dp).clip(CircleShape).background(codeTint(filter, palette)))
-                                Spacer(Modifier.width(8.dp))
-                                Text(editor.colorNames[filter] ?: hueName(words, filter), color = palette.text.toComposeColor(), fontSize = 15.sp, fontWeight = FontWeight.Medium, maxLines = 1)
-                                Spacer(Modifier.width(6.dp))
-                                Text(stringResource(R.string.in_every_folder), color = palette.textDim.toComposeColor(), fontSize = 14.sp, maxLines = 1)
-                                ExplorerIcon(XnotesIcons.close, stringResource(R.string.clear_colour_filter), palette.textDim.toComposeColor()) { colorFilter = null; selection.clear() }
-                            } else Row(Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
-                                Icon(
-                                    XnotesIcons.home, stringResource(R.string.top_folder),
-                                    tint = (if (stack.isEmpty()) palette.accent else palette.textDim).toComposeColor(),
-                                    modifier = Modifier.size(18.dp).clip(MaterialTheme.shapes.extraSmall).clickable { stack.clear(); clearUp() },
-                                )
-                                Spacer(Modifier.width(8.dp))
-                                Crumb(rootName ?: stringResource(R.string.folder), current = stack.isEmpty()) { stack.clear(); clearUp() }
-                                stack.forEachIndexed { i, (_, name) ->
-                                    Text("/", color = palette.textDim.toComposeColor(), fontSize = 15.sp, modifier = Modifier.padding(horizontal = 4.dp))
-                                    Crumb(name, current = i == stack.lastIndex) {
-                                        while (stack.size > i + 1) stack.removeAt(stack.lastIndex)
-                                        clearUp()
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    Spacer(Modifier.width(8.dp))
-                    if (wide && switcherLayouts.size > 1) {
-                        Spacer(Modifier.width(8.dp))
-                        LayoutSwitcher(switcherLayouts, layout, liftNow) { setView(view.copy(layout = it)); columnsPick = null }
-                    }
-                    Spacer(Modifier.width(4.dp))
-                    var optionsOpen by remember { mutableStateOf(false) }
-                    Box(Modifier.floatingBacking(liftNow, CircleShape, floatFill, floatEdge)) {
-                        ExplorerIcon(XnotesIcons.sliders, stringResource(R.string.view_options)) { optionsOpen = true }
-                        if (optionsOpen) {
-                            ViewOptionsMenu(
-                                view = view.copy(layout = layout),
-                                layouts = ExplorerLayout.entries.filter { !(compactScreen && it == ExplorerLayout.COLUMNS) },
-                                everyFolder = !prefs.perFolderViews,
-                                // Results shown in the grid for now leave the folder's own layout alone unless another is picked.
-                                onChange = { v -> setView(if (v.layout == layout) v.copy(layout = view.layout) else v); if (v.layout != layout) columnsPick = null },
-                                onReset = { editor.setView(folderKey, null) },
-                                onEveryFolder = { every -> editor.applyHomePreferences(editor.preferences.copy(perFolderViews = !every)) },
-                                onDismiss = { optionsOpen = false },
-                            )
-                        }
-                    }
-                    Spacer(Modifier.width(4.dp))
-                    var moreOpen by remember { mutableStateOf(false) }
-                    Box(Modifier.floatingBacking(liftNow, CircleShape, floatFill, floatEdge)) {
-                        ExplorerIcon(XnotesIcons.more, stringResource(R.string.more)) { moreOpen = true }
+                    Box {
+                        ExplorerIcon(XnotesIcons.more, stringResource(R.string.more), palette.textDim.toComposeColor()) { moreOpen = true }
                         DropdownMenu(expanded = moreOpen, onDismissRequest = { moreOpen = false }) {
+                            MenuItem(stringResource(R.string.trash), XnotesIcons.trash, onClick = { moreOpen = false; onSelectView(BackstageView.TRASH) })
+                            MenuItem(stringResource(R.string.about), XnotesIcons.info, onClick = { moreOpen = false; onSelectView(BackstageView.ABOUT) })
+                            MenuItem(stringResource(R.string.preferences), XnotesIcons.sliders, onClick = { moreOpen = false; onSelectView(BackstageView.PREFERENCES) })
+                            MenuDivider()
                             NewItemMenuItems({ moreOpen = false }, onCreateMode, calls.importPdf)
                             MenuDivider()
                             clipboard?.let { clip ->
@@ -1846,7 +1584,6 @@ private fun ExplorerSection(
                             MenuItem(stringResource(R.string.change_folder), XnotesIcons.folder, onClick = { moreOpen = false; calls.pickRoot() })
                             MenuItem(stringResource(R.string.forget_folder), XnotesIcons.close, onClick = { moreOpen = false; editor.clearBrowseRoot() })
                         }
-                    }
                     }
                 }
             }
@@ -1931,26 +1668,18 @@ private fun ExplorerSection(
             }
         }
         val barAccent = if (liquidGlass) Color(0xFFCDA956) else palette.accent.toComposeColor()
-        val barSurface = if (liquidGlass) Color(0xFF121316) else palette.surface.toComposeColor()
         val barEdge = if (liquidGlass) Color(0x66CDA956) else palette.border.toComposeColor()
         Row(
             Modifier.align(Alignment.BottomCenter).imePadding().padding(horizontal = 12.dp, vertical = 16.dp)
                 .clip(CircleShape)
                 .then(
-                    if (glassAvailable) Modifier.background(barSurface, CircleShape).glass(CircleShape, sheet = true)
-                    else Modifier.background(barSurface, CircleShape).border(1.dp, barEdge, CircleShape)
+                    if (glassAvailable) Modifier.glass(CircleShape, sheet = true)
+                    else Modifier.background(palette.surface.toComposeColor(), CircleShape).border(1.dp, barEdge, CircleShape)
                 )
                 .padding(horizontal = 8.dp, vertical = 5.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            ExplorerIcon(XnotesIcons.home, stringResource(R.string.home), barAccent) {
-                stack.clear()
-                colorFilter = null
-                kindFilter = null
-                showRecent = false
-                query = ""
-                selection.clear()
-            }
+            ExplorerIcon(XnotesIcons.folder, stringResource(R.string.folder_navigation), barAccent, onClick = onShowSidebar)
             CreateButton(
                 exporting = selection.isNotEmpty(),
                 onCreateMode = onCreateMode,
@@ -1965,11 +1694,124 @@ private fun ExplorerSection(
             ExplorerSearchField(
                 query, { query = it },
                 expandedWidth = (
-                    screenWidthDp.dp - if (selection.isNotEmpty()) 220.dp else 176.dp
-                ).coerceIn(100.dp, 320.dp),
+                    screenWidthDp.dp - if (selection.isNotEmpty()) 278.dp else 328.dp
+                ).coerceIn(48.dp, 320.dp),
                 lift = liftNow,
                 liquidGlass = liquidGlass,
             )
+            if (selection.isEmpty()) {
+                var layoutMenuOpen by remember { mutableStateOf(false) }
+                var optionsOpen by remember { mutableStateOf(false) }
+                Box {
+                    ExplorerIcon(XnotesIcons.layoutGrid, stringResource(R.string.view_options), barAccent) { layoutMenuOpen = true }
+                    DropdownMenu(expanded = layoutMenuOpen, onDismissRequest = { layoutMenuOpen = false }) {
+                        layoutOptions.forEach { option ->
+                            ChoiceMenuItem(option == layout, onClick = {
+                                layoutMenuOpen = false
+                                setView(view.copy(layout = option))
+                                columnsPick = null
+                            }) { fg ->
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(layoutIcon(option), null, tint = fg, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.width(10.dp))
+                                    Text(stringResource(option.labelRes), color = fg)
+                                }
+                            }
+                        }
+                        MenuDivider()
+                        MenuItem(stringResource(R.string.view_options), XnotesIcons.sliders, onClick = {
+                            layoutMenuOpen = false
+                            optionsOpen = true
+                        })
+                    }
+                    if (optionsOpen) {
+                        ViewOptionsMenu(
+                            view = view.copy(layout = layout),
+                            layouts = layoutOptions,
+                            everyFolder = !prefs.perFolderViews,
+                            onChange = { v ->
+                                setView(if (v.layout == layout) v.copy(layout = view.layout) else v)
+                                if (v.layout != layout) columnsPick = null
+                            },
+                            onReset = { editor.setView(folderKey, null) },
+                            onEveryFolder = { every -> editor.applyHomePreferences(editor.preferences.copy(perFolderViews = !every)) },
+                            onDismiss = { optionsOpen = false },
+                        )
+                    }
+                }
+
+                var filterMenuOpen by remember { mutableStateOf(false) }
+                var sortMenuOpen by remember { mutableStateOf(false) }
+                var groupMenuOpen by remember { mutableStateOf(false) }
+                var kindMenuOpen by remember { mutableStateOf(false) }
+                val dismissFilterMenus = {
+                    filterMenuOpen = false
+                    sortMenuOpen = false
+                    groupMenuOpen = false
+                    kindMenuOpen = false
+                }
+                Box {
+                    ExplorerIcon(XnotesIcons.filter, stringResource(R.string.filter_sort), barAccent) { filterMenuOpen = true }
+                    DropdownMenu(expanded = filterMenuOpen, onDismissRequest = { dismissFilterMenus() }) {
+                        MenuItem(stringResource(R.string.sort_by), XnotesIcons.sort, more = true, onClick = {
+                            filterMenuOpen = false
+                            sortMenuOpen = true
+                        })
+                        if (layout != ExplorerLayout.TIMELINE && layout != ExplorerLayout.COLUMNS) {
+                            MenuItem(stringResource(R.string.opt_group_by), XnotesIcons.layers, more = true, onClick = {
+                                filterMenuOpen = false
+                                groupMenuOpen = true
+                            })
+                        }
+                        MenuItem(stringResource(R.string.filter_type), XnotesIcons.filter, more = true, onClick = {
+                            filterMenuOpen = false
+                            kindMenuOpen = true
+                        })
+                        if (layout == ExplorerLayout.TIMELINE) {
+                            MenuDivider()
+                            ChoiceMenuItem(includeSubfolders, onClick = { includeSubfolders = !includeSubfolders }) { fg ->
+                                Text(stringResource(R.string.include_subfolders), color = fg)
+                            }
+                        }
+                    }
+                    DropdownMenu(expanded = sortMenuOpen, onDismissRequest = { dismissFilterMenus() }) {
+                        if (layout == ExplorerLayout.TIMELINE) {
+                            listOf(true to R.string.sort_created, false to R.string.sort_modified).forEach { (created, label) ->
+                                ChoiceMenuItem(created == view.timelineByCreated, onClick = {
+                                    dismissFilterMenus()
+                                    setView(view.copy(timelineByCreated = created))
+                                }) { fg -> Text(stringResource(label), color = fg) }
+                            }
+                        } else {
+                            ExplorerSortKey.entries.forEach { key ->
+                                SortOption(sortLabel(key), key, view.sortKey, view.descending) { selected, descending ->
+                                    dismissFilterMenus()
+                                    setView(view.copy(sortKey = selected, descending = descending))
+                                }
+                            }
+                        }
+                    }
+                    DropdownMenu(expanded = groupMenuOpen, onDismissRequest = { dismissFilterMenus() }) {
+                        GroupBy.entries.forEach { group ->
+                            ChoiceMenuItem(group == view.groupBy, onClick = {
+                                dismissFilterMenus()
+                                setView(view.copy(groupBy = group))
+                            }) { fg -> Text(stringResource(group.labelRes), color = fg) }
+                        }
+                    }
+                    DropdownMenu(expanded = kindMenuOpen, onDismissRequest = { dismissFilterMenus() }) {
+                        (listOf<EntryKind?>(null) + listOf(EntryKind.NOTE, EntryKind.PDF, EntryKind.CANVAS)).forEach { option ->
+                            ChoiceMenuItem(option == kindFilter, onClick = {
+                                dismissFilterMenus()
+                                kindFilter = option
+                            }) { fg -> Text(option?.let { words.kinds(it) } ?: stringResource(R.string.all_kinds), color = fg) }
+                        }
+                    }
+                }
+                ExplorerIcon(XnotesIcons.sliders, stringResource(R.string.preferences), barAccent) {
+                    onSelectView(BackstageView.PREFERENCES)
+                }
+            }
         }
         // Registered after the floating search field, so Back clears the picks before closing search.
         if (selection.isNotEmpty()) BackHandler { selection.clear() }
@@ -2229,8 +2071,8 @@ internal fun ExplorerSearchField(
         animationSpec = tween(durationMillis = 260, easing = FastOutSlowInEasing),
         label = "searchOpen",
     )
-    val surface = if (liquidGlass) Color(0xFF1E2025) else palette.surface.toComposeColor()
-    val border = if (liquidGlass) Color(0x66CDA956) else palette.border.toComposeColor()
+    val surface = palette.surface.toComposeColor()
+    val border = palette.border.toComposeColor()
     LaunchedEffect(active) { if (active) runCatching { focus.requestFocus() } }
     // Back exits the search
     BackHandler(enabled = expanded) { focusManager.clearFocus() }
@@ -2239,7 +2081,7 @@ internal fun ExplorerSearchField(
             .width(lerp(SEARCH_HEIGHT, expandedWidth, open))
             .height(SEARCH_HEIGHT)
             // The pill's backing shows once it opens, or while files scroll under it; the shadow only for the latter.
-            .floatingBacking({ maxOf(open, lift()) }, CircleShape, surface, border, shadow = lift)
+            .then(if (liquidGlass) Modifier else Modifier.floatingBacking({ maxOf(open, lift()) }, CircleShape, surface, border, shadow = lift))
             .clip(CircleShape)
             .clickable(enabled = !expanded, role = Role.Button) { active = true }
             .padding(horizontal = lerp(10.dp, 12.dp, open)),
