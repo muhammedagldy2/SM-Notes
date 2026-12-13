@@ -163,7 +163,7 @@ internal fun FittedChipRow(modifier: Modifier = Modifier, content: @Composable R
 }
 
 /** Height of the explorer's header, which floats over the files once they scroll under it. */
-internal val EXPLORER_HEADER = 120.dp
+internal val EXPLORER_HEADER = 136.dp
 
 /** Keeps a pointer from reaching whatever lies under this element, without consuming it. */
 private val BlockPointer = Modifier.pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent() } }
@@ -224,14 +224,22 @@ internal fun LayoutSwitcher(layouts: List<ExplorerLayout>, current: ExplorerLayo
 
 /** A plain icon button in the explorer's header and bars, named by a tooltip. */
 @Composable
-internal fun ExplorerIcon(icon: ImageVector, desc: String, tint: Color? = null, enabled: Boolean = true, onClick: () -> Unit) {
+internal fun ExplorerIcon(
+    icon: ImageVector,
+    desc: String,
+    tint: Color? = null,
+    enabled: Boolean = true,
+    buttonSize: Dp = 40.dp,
+    iconSize: Dp = 20.dp,
+    onClick: () -> Unit,
+) {
     val palette = LocalPalette.current
     Tooltip(desc) {
-        IconButton(onClick = onClick, enabled = enabled, modifier = Modifier.size(40.dp)) {
+        IconButton(onClick = onClick, enabled = enabled, modifier = Modifier.size(buttonSize)) {
             Icon(
                 icon, desc,
                 tint = (tint ?: palette.text.toComposeColor()).copy(alpha = if (enabled) 1f else 0.35f),
-                modifier = Modifier.size(20.dp),
+                modifier = Modifier.size(iconSize),
             )
         }
     }

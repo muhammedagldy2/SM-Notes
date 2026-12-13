@@ -540,6 +540,10 @@
     <!-- Home screen and explorer -->
     <string name="collapse_sidebar">Kenar çubuğunu daralt</string>
     <string name="home">Ana sayfa</string>
+    <string name="claude_recent_notes">Son notlar</string>
+    <string name="claude_search_placeholder">Notlarda arayın</string>
+    <string name="claude_search_workspace">Notlarınızda arayın</string>
+    <string name="claude_quick_access">Hızlı erişim</string>
     <string name="greeting_night_shift">Gece mesaisi mi?</string>
     <string name="greeting_still_awake">Zihin hâlâ ayakta</string>
     <string name="greeting_dawn">Gün ağarıyor</string>
@@ -608,6 +612,9 @@
     <string name="clear_clipboard">Panoyu temizle</string>
     <string name="more">Daha fazla</string>
     <string name="sort_by">Sıralama ölçütü</string>
+    <string name="folder_navigation">Klasörler</string>
+    <string name="filter_sort">Filtre ve sırala</string>
+    <string name="filter_type">Dosya türü</string>
     <string name="sort_name">Ad</string>
     <string name="sort_modified">Değiştirme tarihi</string>
     <string name="sort_size">Boyut</string>
