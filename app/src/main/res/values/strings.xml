@@ -540,6 +540,10 @@
     <!-- Home screen and explorer -->
     <string name="collapse_sidebar">Collapse sidebar</string>
     <string name="home">Home</string>
+    <string name="claude_recent_notes">Recent notes</string>
+    <string name="claude_search_placeholder">Search notes</string>
+    <string name="claude_search_workspace">Search your notes</string>
+    <string name="claude_quick_access">Quick access</string>
     <string name="greeting_night_shift">Working late?</string>
     <string name="greeting_still_awake">Still going strong</string>
     <string name="greeting_dawn">The day is dawning</string>

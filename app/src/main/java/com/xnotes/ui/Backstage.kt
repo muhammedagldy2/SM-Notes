@@ -9,7 +9,9 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -24,6 +26,8 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.PressInteraction
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -49,6 +53,7 @@ import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.CornerSize
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -58,6 +63,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -104,6 +110,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
@@ -143,6 +150,7 @@ import com.xnotes.ui.glass.LocalGlassLook
 import com.xnotes.ui.glass.glass
 import com.xnotes.ui.theme.ColorMath
 import com.xnotes.ui.theme.LocalPalette
+import com.xnotes.ui.theme.Palette
 import com.xnotes.ui.theme.nested
 import com.xnotes.ui.theme.toComposeColor
 import kotlinx.coroutines.Dispatchers
@@ -155,6 +163,17 @@ import kotlinx.coroutines.withTimeout
 import java.time.LocalDate
 import java.time.LocalTime
 import kotlin.math.roundToInt
+import android.provider.Settings
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.foundation.shape.RectangleShape
+import androidx.compose.ui.graphics.graphicsLayer
 
 /** Which pane the backstage shows on the right. */
 enum class BackstageView { HOME, PREFERENCES, ABOUT, TRASH }
@@ -230,6 +249,7 @@ fun Backstage(
 
 /** Width at or above which the sidebar is a persistent pane rather than a drawer. */
 private const val COMPACT_WIDTH_DP = 600
+private const val CLAUDE_DESKTOP_WIDTH_DP = 840
 
 /** Open/close animation duration for the sidebar drawer/pane and its scrim. */
 private const val SIDEBAR_ANIM_MS = 150
@@ -341,29 +361,36 @@ private fun BackstageContent(
         }
     }
 
-    Box(Modifier.fillMaxSize().background(palette.desk.toComposeColor())) {
-        BackstageMain(
-            Modifier.fillMaxSize(), editor, view, compact, drawerOpen, { animateClose = true; drawerOpen = true }, { selectView(BackstageView.HOME) },
-            calls, createMode, { createMode = it }, onImportCodeTheme, onImportFont, onBackup, link, selectView,
-        )
-        AnimatedVisibility(
-            visible = drawerOpen,
-            enter = fadeIn(animationSpec = tween(SIDEBAR_ANIM_MS)),
-            exit = if (animateClose) fadeOut(animationSpec = tween(SIDEBAR_ANIM_MS)) else ExitTransition.None,
-            modifier = Modifier.fillMaxSize(),
-        ) {
-            Box(Modifier.fillMaxSize().background(palette.materialColors.scrim.withAlpha(82).toComposeColor()).clickable { dismissDrawer() })
-        }
-        AnimatedVisibility(
-            visible = drawerOpen,
-            enter = slideInHorizontally(animationSpec = tween(SIDEBAR_ANIM_MS), initialOffsetX = { -it }),
-            exit = if (animateClose) slideOutHorizontally(animationSpec = tween(SIDEBAR_ANIM_MS), targetOffsetX = { -it }) else ExitTransition.None,
-        ) {
-            val shape = MaterialTheme.shapes.large.copy(topStart = CornerSize(0.dp), bottomStart = CornerSize(0.dp))
-            BackstageSidebar(
-                Modifier.width(DRAWER_WIDTH).background(palette.menuBg.toComposeColor(), shape).clip(shape).padding(vertical = SHEET_MARGIN),
-                nav, dismissDrawer,
+    val claudeDesktop = LocalConfiguration.current.screenWidthDp >= CLAUDE_DESKTOP_WIDTH_DP
+    val backstagePalette = remember(palette, claudeDesktop) {
+        if (claudeDesktop) palette.claudeDesktopPalette() else palette
+    }
+    CompositionLocalProvider(LocalPalette provides backstagePalette) {
+        Box(Modifier.fillMaxSize().background(backstagePalette.desk.toComposeColor())) {
+            BackstageMain(
+                Modifier.fillMaxSize(), editor, view, compact, drawerOpen, { animateClose = true; drawerOpen = true }, { selectView(BackstageView.HOME) },
+                calls, createMode, { createMode = it }, onImportCodeTheme, onImportFont, onBackup, link, selectView,
+                onNavigateFolder = { folder -> selectView(BackstageView.HOME); explorerNav = ExplorerNav(folder) },
             )
+            AnimatedVisibility(
+                visible = drawerOpen,
+                enter = fadeIn(animationSpec = tween(SIDEBAR_ANIM_MS)),
+                exit = if (animateClose) fadeOut(animationSpec = tween(SIDEBAR_ANIM_MS)) else ExitTransition.None,
+                modifier = Modifier.fillMaxSize(),
+            ) {
+                Box(Modifier.fillMaxSize().background(backstagePalette.materialColors.scrim.withAlpha(82).toComposeColor()).clickable { dismissDrawer() })
+            }
+            AnimatedVisibility(
+                visible = drawerOpen,
+                enter = slideInHorizontally(animationSpec = tween(SIDEBAR_ANIM_MS), initialOffsetX = { -it }),
+                exit = if (animateClose) slideOutHorizontally(animationSpec = tween(SIDEBAR_ANIM_MS), targetOffsetX = { -it }) else ExitTransition.None,
+            ) {
+                val shape = MaterialTheme.shapes.large.copy(topStart = CornerSize(0.dp), bottomStart = CornerSize(0.dp))
+                BackstageSidebar(
+                    Modifier.width(DRAWER_WIDTH).background(backstagePalette.menuBg.toComposeColor(), shape).clip(shape).padding(vertical = SHEET_MARGIN),
+                    nav, dismissDrawer,
+                )
+            }
         }
     }
 }
@@ -460,8 +487,10 @@ private fun BackstageMain(
     onBackup: (Boolean) -> Unit,
     link: ExplorerLink,
     onSelectView: (BackstageView) -> Unit,
+    onNavigateFolder: (String?) -> Unit,
 ) {
     val palette = LocalPalette.current
+    val claudeDesktop = LocalConfiguration.current.screenWidthDp >= CLAUDE_DESKTOP_WIDTH_DP
     Column(modifier) {
         // About's slim top bar (constant height so toggling the sidebar never shifts it) holds the
         // same leading control as Home/Preferences: a Back arrow to Home on compact, else a hamburger.
@@ -485,10 +514,14 @@ private fun BackstageMain(
                 }
             }
         }
-        val paneGutter = if (view == BackstageView.HOME) 8.dp else PANE_GUTTER
-        Box(Modifier.weight(1f).fillMaxWidth().padding(start = paneGutter, end = paneGutter, top = 4.dp, bottom = 12.dp)) {
+        val paneGutter = if (view == BackstageView.HOME) if (claudeDesktop) 0.dp else 8.dp else PANE_GUTTER
+        val paneTop = if (view == BackstageView.HOME && claudeDesktop) 0.dp else 4.dp
+        val paneBottom = if (view == BackstageView.HOME && claudeDesktop) 0.dp else 12.dp
+        Box(Modifier.weight(1f).fillMaxWidth().padding(start = paneGutter, end = paneGutter, top = paneTop, bottom = paneBottom)) {
             when (view) {
-                BackstageView.HOME -> HomePane(editor, calls, createMode, onCreateMode, sidebarOpen, onShowSidebar, link, onSelectView)
+                BackstageView.HOME -> HomePane(
+                    editor, calls, createMode, onCreateMode, sidebarOpen, onShowSidebar, link, onSelectView, onNavigateFolder,
+                )
                 BackstageView.PREFERENCES -> PreferencesPane(editor, compact, sidebarOpen, onShowSidebar, onBackToHome, onImportCodeTheme, onImportFont, onBackup)
                 BackstageView.TRASH -> TrashPane(editor, sidebarOpen, onShowSidebar) { onSelectView(BackstageView.PREFERENCES) }
                 BackstageView.ABOUT -> AboutPane()
@@ -708,12 +741,449 @@ private fun HomePane(
     onShowSidebar: () -> Unit,
     link: ExplorerLink,
     onSelectView: (BackstageView) -> Unit,
+    onNavigateFolder: (String?) -> Unit,
 ) {
     val focusManager = LocalFocusManager.current
+    val screenWidthDp = LocalConfiguration.current.screenWidthDp
+    val claudeDesktop = screenWidthDp >= CLAUDE_DESKTOP_WIDTH_DP
+    val palette = LocalPalette.current
+    val desktopPalette = remember(palette) { palette.claudeDesktopPalette() }
+    val animationsEnabled = rememberSystemAnimationsEnabled()
+    var panelOpen by remember { mutableStateOf(true) }
+    var panelSection by remember { mutableStateOf(ClaudePanelSection.NOTES) }
+    val panelWidth by animateDpAsState(
+        targetValue = if (panelOpen && claudeDesktop) 272.dp else 0.dp,
+        animationSpec = if (animationsEnabled) tween(220, easing = FastOutSlowInEasing) else androidx.compose.animation.core.snap(),
+        label = "claudePanelWidth",
+    )
     // A tap on empty space anywhere in the pane drops focus from the search field, dismissing it
     // (children like tiles and buttons consume their own taps, so this only fires "outside").
-    Box(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures { focusManager.clearFocus() } }) {
-        ExplorerSection(editor, calls, createMode, onCreateMode, sidebarOpen, onShowSidebar, link, onSelectView)
+    CompositionLocalProvider(LocalPalette provides if (claudeDesktop) desktopPalette else palette) {
+        Box(
+            Modifier.fillMaxSize()
+                .background((if (claudeDesktop) desktopPalette else palette).desk.toComposeColor())
+                .pointerInput(Unit) { detectTapGestures { focusManager.clearFocus() } },
+        ) {
+            if (claudeDesktop) {
+                Row(Modifier.fillMaxSize()) {
+                    ClaudeNavigationRail(
+                        selected = panelSection,
+                        onCreate = { onCreateMode(CreateMode.FILE) },
+                        onSelect = { section ->
+                            when (section) {
+                                ClaudePanelSection.NOTES -> {
+                                    panelSection = section
+                                    panelOpen = true
+                                    onNavigateFolder(null)
+                                }
+                                ClaudePanelSection.FOLDERS, ClaudePanelSection.FAVORITES -> {
+                                    panelSection = section
+                                    panelOpen = true
+                                }
+                                ClaudePanelSection.TRASH -> onSelectView(BackstageView.TRASH)
+                                ClaudePanelSection.SETTINGS -> onSelectView(BackstageView.PREFERENCES)
+                            }
+                        },
+                    )
+                    ClaudeNotesPanel(
+                        editor = editor,
+                        width = panelWidth,
+                        section = panelSection,
+                        animationsEnabled = animationsEnabled,
+                        onCollapse = { panelOpen = false },
+                        onOpenNote = { calls.openFile(it.documentUri) },
+                        onOpenFolder = { onNavigateFolder(it.documentUri) },
+                    )
+                    Box(Modifier.weight(1f).fillMaxHeight()) {
+                        ExplorerSection(
+                            editor, calls, createMode, onCreateMode, sidebarOpen, onShowSidebar, link, onSelectView,
+                            desktopMode = true,
+                            onToggleDesktopPanel = { panelOpen = !panelOpen },
+                            desktopPanelOpen = panelOpen,
+                            animationsEnabled = animationsEnabled,
+                        )
+                    }
+                }
+            } else {
+                ExplorerSection(
+                    editor, calls, createMode, onCreateMode, sidebarOpen, onShowSidebar, link, onSelectView,
+                    desktopMode = false,
+                    onToggleDesktopPanel = {},
+                    desktopPanelOpen = false,
+                    animationsEnabled = animationsEnabled,
+                )
+            }
+        }
+    }
+}
+
+private enum class ClaudePanelSection { NOTES, FOLDERS, FAVORITES, TRASH, SETTINGS }
+
+private data class ClaudeNoteRow(val entry: BrowseEntry, val opened: Long? = null)
+private data class ClaudeQuickEntry(val entry: BrowseEntry, val folder: Boolean)
+
+private fun Palette.claudeDesktopPalette(): Palette = copy(
+    bg = Rgba(0x1F, 0x1F, 0x1D, 255),
+    panel = Rgba(0x26, 0x26, 0x24, 255),
+    paper = Rgba(0x26, 0x26, 0x24, 255),
+    paperBorder = Rgba(0x36, 0x36, 0x33, 255),
+    border = Rgba(0x36, 0x36, 0x33, 255),
+    text = Rgba(0xEC, 0xEB, 0xE6, 255),
+    textDim = Rgba(0x9A, 0x98, 0x91, 255),
+    surface = Rgba(0x26, 0x26, 0x24, 255),
+    surfaceHi = Rgba(0x30, 0x30, 0x2E, 255),
+    menuBg = Rgba(0x26, 0x26, 0x24, 255),
+    isDark = true,
+)
+
+@Composable
+private fun rememberSystemAnimationsEnabled(): Boolean {
+    val context = LocalContext.current
+    return remember(context) {
+        try {
+            Settings.Global.getFloat(
+                context.contentResolver,
+                Settings.Global.ANIMATOR_DURATION_SCALE,
+                1f,
+            ) != 0f
+        } catch (_: SecurityException) {
+            true
+        }
+    }
+}
+
+@Composable
+private fun ClaudeNavigationRail(
+    selected: ClaudePanelSection,
+    onCreate: () -> Unit,
+    onSelect: (ClaudePanelSection) -> Unit,
+) {
+    val palette = LocalPalette.current
+    Column(
+        Modifier.width(56.dp).fillMaxHeight().background(palette.bg.toComposeColor()).padding(vertical = 12.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        IconButton(
+            onClick = onCreate,
+            modifier = Modifier.size(40.dp).clip(CircleShape).background(Color(0xFFECEBE6)),
+        ) {
+            Icon(XnotesIcons.plus, stringResource(R.string.new_note), tint = Color(0xFF1F1F1D), modifier = Modifier.size(22.dp))
+        }
+        Spacer(Modifier.height(20.dp))
+        ClaudeRailButton(XnotesIcons.home, stringResource(R.string.home), selected == ClaudePanelSection.NOTES) { onSelect(ClaudePanelSection.NOTES) }
+        ClaudeRailButton(XnotesIcons.folder, stringResource(R.string.folder_navigation), selected == ClaudePanelSection.FOLDERS) { onSelect(ClaudePanelSection.FOLDERS) }
+        ClaudeRailButton(XnotesIcons.bookmark, stringResource(R.string.pinned), selected == ClaudePanelSection.FAVORITES) { onSelect(ClaudePanelSection.FAVORITES) }
+        ClaudeRailButton(XnotesIcons.trash, stringResource(R.string.trash), selected == ClaudePanelSection.TRASH) { onSelect(ClaudePanelSection.TRASH) }
+        Spacer(Modifier.weight(1f))
+        ClaudeRailButton(XnotesIcons.sliders, stringResource(R.string.preferences), selected == ClaudePanelSection.SETTINGS) { onSelect(ClaudePanelSection.SETTINGS) }
+    }
+}
+
+@Composable
+private fun ClaudeRailButton(icon: ImageVector, label: String, selected: Boolean, onClick: () -> Unit) {
+    val palette = LocalPalette.current
+    Tooltip(label) {
+        IconButton(
+            onClick = onClick,
+            modifier = Modifier.padding(vertical = 4.dp).size(40.dp).clip(RoundedCornerShape(14.dp))
+                .background(if (selected) palette.surfaceHi.toComposeColor() else Color.Transparent),
+        ) {
+            Icon(icon, label, tint = if (selected) palette.text.toComposeColor() else palette.textDim.toComposeColor(), modifier = Modifier.size(20.dp))
+        }
+    }
+}
+
+@Composable
+private fun ClaudeNotesPanel(
+    editor: Editor,
+    width: Dp,
+    section: ClaudePanelSection,
+    animationsEnabled: Boolean,
+    onCollapse: () -> Unit,
+    onOpenNote: (BrowseEntry) -> Unit,
+    onOpenFolder: (BrowseEntry) -> Unit,
+) {
+    val palette = LocalPalette.current
+    val root = editor.browseRoot
+    val recent by produceState<List<RecentEntry>?>(null, root, editor.recentDocs, editor.tabs.homeEpoch, editor.treeVersion) {
+        value = if (root == null) emptyList() else withContext(Dispatchers.IO) { editor.recentEntries(root) }
+    }
+    val folders by produceState<List<BrowseEntry>?>(null, root, editor.treeVersion) {
+        value = if (root == null) emptyList() else withContext(Dispatchers.IO) {
+            editor.browseChildren(root, editor.browseRootDocId(root)).filter { it.isDir }
+        }
+    }
+    val favorites by produceState<List<BrowseEntry>?>(null, root, editor.notePins, editor.treeVersion) {
+        value = if (root == null) emptyList() else withContext(Dispatchers.IO) { editor.pinnedEntries(root) }
+    }
+    var query by remember(section) { mutableStateOf("") }
+    var newestFirst by remember { mutableStateOf(true) }
+    val words = rememberExplorerWords()
+    val now = System.currentTimeMillis()
+    val header = when (section) {
+        ClaudePanelSection.FOLDERS -> stringResource(R.string.folder_navigation)
+        ClaudePanelSection.FAVORITES -> stringResource(R.string.pinned)
+        else -> stringResource(R.string.claude_recent_notes)
+    }
+    val waiting = when (section) {
+        ClaudePanelSection.FOLDERS -> folders == null
+        ClaudePanelSection.FAVORITES -> favorites == null
+        else -> recent == null
+    }
+    val rows = remember(section, recent, folders, favorites, query, newestFirst) {
+        val source = when (section) {
+            ClaudePanelSection.FOLDERS -> folders.orEmpty().map { ClaudeNoteRow(it) }
+            ClaudePanelSection.FAVORITES -> favorites.orEmpty().map { ClaudeNoteRow(it) }
+            else -> recent.orEmpty().map { ClaudeNoteRow(it.entry, it.opened) }
+        }
+        val filtered = source.filter { it.entry.name.contains(query.trim(), ignoreCase = true) }
+        if (section == ClaudePanelSection.NOTES && !newestFirst) filtered.sortedBy { it.opened } else filtered
+    }
+
+    Column(
+        Modifier.width(width).fillMaxHeight().clip(RectangleShape)
+            .background(palette.panel.toComposeColor())
+            .drawBehind { drawLine(palette.border.toComposeColor(), Offset(size.width, 0f), Offset(size.width, size.height), 1.dp.toPx()) }
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+    ) {
+        Row(Modifier.fillMaxWidth().height(40.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(header, color = palette.text.toComposeColor(), fontSize = 16.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+            Tooltip(stringResource(R.string.collapse_sidebar)) {
+                IconButton(onClick = onCollapse, modifier = Modifier.size(36.dp)) {
+                    Icon(XnotesIcons.prev, stringResource(R.string.collapse_sidebar), tint = palette.textDim.toComposeColor(), modifier = Modifier.size(18.dp))
+                }
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        Row(
+            Modifier.fillMaxWidth().height(40.dp).clip(RoundedCornerShape(12.dp))
+                .background(palette.bg.toComposeColor()).border(1.dp, palette.border.toComposeColor(), RoundedCornerShape(12.dp))
+                .padding(start = 10.dp, end = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(XnotesIcons.search, null, tint = palette.textDim.toComposeColor(), modifier = Modifier.size(17.dp))
+            Spacer(Modifier.width(8.dp))
+            BasicTextField(
+                value = query,
+                onValueChange = { query = it },
+                singleLine = true,
+                textStyle = TextStyle(color = palette.text.toComposeColor(), fontSize = 13.sp),
+                cursorBrush = SolidColor(palette.text.toComposeColor()),
+                modifier = Modifier.weight(1f),
+                decorationBox = { inner ->
+                    Box {
+                        if (query.isEmpty()) Text(stringResource(R.string.claude_search_placeholder), color = palette.textDim.toComposeColor(), fontSize = 13.sp)
+                        inner()
+                    }
+                },
+            )
+            Tooltip(stringResource(R.string.sort_modified)) {
+                IconButton(onClick = { newestFirst = !newestFirst }, modifier = Modifier.size(36.dp)) {
+                    Icon(XnotesIcons.sort, stringResource(R.string.sort_modified), tint = palette.textDim.toComposeColor(), modifier = Modifier.size(17.dp))
+                }
+            }
+        }
+        Spacer(Modifier.height(12.dp))
+        when {
+            waiting -> ClaudeLoadingDots(animationsEnabled, Modifier.fillMaxWidth().padding(top = 20.dp))
+            rows.isEmpty() -> Text(
+                stringResource(if (section == ClaudePanelSection.FOLDERS) R.string.folder_empty else R.string.recent_empty),
+                color = palette.textDim.toComposeColor(),
+                fontSize = 13.sp,
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 12.dp),
+            )
+            else -> LazyColumn(
+                Modifier.weight(1f).fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(3.dp),
+                contentPadding = PaddingValues(bottom = 16.dp),
+            ) {
+                items(rows, key = { it.entry.documentUri }) { row ->
+                    val entry = row.entry
+                    val title = entryLabel(entry)
+                    val trailing = row.opened?.let { openedLabel(words, it, now) }
+                    ClaudePanelEntry(
+                        key = entry.documentUri,
+                        title = title,
+                        detail = trailing,
+                        icon = if (entry.isDir) XnotesIcons.folder else kindIcon(entryKind(entry)),
+                        animationsEnabled = animationsEnabled,
+                        onClick = { if (entry.isDir) onOpenFolder(entry) else onOpenNote(entry) },
+                    )
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun ClaudePanelEntry(
+    key: String,
+    title: String,
+    detail: String?,
+    icon: ImageVector,
+    animationsEnabled: Boolean,
+    onClick: () -> Unit,
+) {
+    val palette = LocalPalette.current
+    val source = remember { MutableInteractionSource() }
+    val hovered by source.collectIsHoveredAsState()
+    val pressed by source.collectIsPressedAsState()
+    val color by animateColorAsState(
+        targetValue = if (hovered || pressed) palette.surfaceHi.toComposeColor() else Color.Transparent,
+        animationSpec = if (animationsEnabled) tween(160) else androidx.compose.animation.core.snap(),
+        label = "claudeEntrySurface",
+    )
+    val entered = rememberClaudeEntryAnimation(key, animationsEnabled)
+    Row(
+        Modifier.fillMaxWidth().height(48.dp).clip(RoundedCornerShape(10.dp))
+            .background(color).hoverable(source).clickable(interactionSource = source, indication = null, onClick = onClick)
+            .graphicsLayer { alpha = entered.first; translationY = entered.second },
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(icon, null, tint = palette.textDim.toComposeColor(), modifier = Modifier.padding(start = 10.dp).size(17.dp))
+        Spacer(Modifier.width(9.dp))
+        Text(title, color = palette.text.toComposeColor(), fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+        if (!detail.isNullOrBlank()) {
+            Text(detail, color = palette.textDim.toComposeColor(), fontSize = 11.sp, maxLines = 1, modifier = Modifier.padding(start = 6.dp, end = 9.dp))
+        }
+    }
+}
+
+@Composable
+private fun ClaudeQuickAccessRow(
+    entries: List<ClaudeQuickEntry>,
+    animationsEnabled: Boolean,
+    onClick: (ClaudeQuickEntry) -> Unit,
+) {
+    Row(
+        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        entries.forEach { item ->
+            key(item.entry.documentUri) {
+                ClaudeQuickCard(
+                    key = item.entry.documentUri,
+                    icon = if (item.folder) XnotesIcons.folder else kindIcon(entryKind(item.entry)),
+                    title = entryLabel(item.entry),
+                    animationsEnabled = animationsEnabled,
+                    onClick = { onClick(item) },
+                )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun ClaudeQuickCard(
+    key: String,
+    icon: ImageVector,
+    title: String,
+    animationsEnabled: Boolean,
+    onClick: () -> Unit,
+) {
+    val palette = LocalPalette.current
+    val source = remember { MutableInteractionSource() }
+    val hovered by source.collectIsHoveredAsState()
+    val pressed by source.collectIsPressedAsState()
+    val background by animateColorAsState(
+        if (hovered || pressed) palette.surfaceHi.toComposeColor() else palette.panel.toComposeColor(),
+        if (animationsEnabled) tween(160) else androidx.compose.animation.core.snap(),
+        label = "claudeQuickSurface",
+    )
+    val entered = rememberClaudeEntryAnimation(key, animationsEnabled)
+    Row(
+        Modifier.widthIn(min = 128.dp, max = 180.dp).height(42.dp)
+            .clip(RoundedCornerShape(10.dp)).background(background)
+            .border(1.dp, palette.border.toComposeColor(), RoundedCornerShape(10.dp))
+            .hoverable(source).clickable(interactionSource = source, indication = null, onClick = onClick)
+            .graphicsLayer { alpha = entered.first; translationY = entered.second }
+            .padding(horizontal = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(icon, null, tint = palette.textDim.toComposeColor(), modifier = Modifier.size(16.dp))
+        Spacer(Modifier.width(8.dp))
+        Text(title, color = palette.text.toComposeColor(), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+@Composable
+private fun ClaudeWorkspaceSearch(
+    modifier: Modifier = Modifier,
+    query: String,
+    onQueryChange: (String) -> Unit,
+    onCreateNote: () -> Unit,
+) {
+    val palette = LocalPalette.current
+    val keyboard = LocalSoftwareKeyboardController.current
+    val focusManager = LocalFocusManager.current
+    BackHandler(enabled = query.isNotEmpty()) {
+        focusManager.clearFocus()
+        onQueryChange("")
+    }
+    Row(
+        modifier.fillMaxWidth().padding(horizontal = 28.dp, vertical = 18.dp)
+            .height(58.dp).clip(RoundedCornerShape(18.dp))
+            .background(palette.panel.toComposeColor())
+            .border(1.dp, palette.border.toComposeColor(), RoundedCornerShape(18.dp))
+            .padding(start = 16.dp, end = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(XnotesIcons.search, null, tint = palette.textDim.toComposeColor(), modifier = Modifier.size(20.dp))
+        Spacer(Modifier.width(12.dp))
+        BasicTextField(
+            value = query,
+            onValueChange = onQueryChange,
+            singleLine = true,
+            textStyle = TextStyle(color = palette.text.toComposeColor(), fontSize = 14.sp),
+            cursorBrush = SolidColor(palette.text.toComposeColor()),
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+            keyboardActions = KeyboardActions(onSearch = { keyboard?.hide() }),
+            modifier = Modifier.weight(1f),
+            decorationBox = { inner ->
+                Box {
+                    if (query.isEmpty()) Text(stringResource(R.string.claude_search_workspace), color = palette.textDim.toComposeColor(), fontSize = 14.sp)
+                    inner()
+                }
+            },
+        )
+        IconButton(onClick = onCreateNote, modifier = Modifier.size(42.dp).clip(CircleShape).background(Color(0xFFECEBE6))) {
+            Icon(XnotesIcons.plus, stringResource(R.string.new_note), tint = Color(0xFF1F1F1D), modifier = Modifier.size(20.dp))
+        }
+    }
+}
+
+@Composable
+private fun rememberClaudeEntryAnimation(key: String, enabled: Boolean): Pair<Float, Float> {
+    var shown by remember(key, enabled) { mutableStateOf(!enabled) }
+    LaunchedEffect(key, enabled) { if (enabled) shown = true }
+    val spec = if (enabled) tween<Float>(250, easing = FastOutSlowInEasing) else androidx.compose.animation.core.snap()
+    val alpha by animateFloatAsState(if (shown) 1f else 0f, spec, label = "claudeCardAlpha")
+    val offset by animateFloatAsState(if (shown) 0f else -6f, spec, label = "claudeCardOffset")
+    val density = LocalDensity.current
+    return alpha to with(density) { offset.dp.toPx() }
+}
+
+@Composable
+private fun ClaudeLoadingDots(animationsEnabled: Boolean, modifier: Modifier = Modifier) {
+    val transition = rememberInfiniteTransition(label = "claudeLoadingDots")
+    val alpha1 by if (animationsEnabled) transition.animateFloat(
+        initialValue = 0.25f, targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(600), RepeatMode.Reverse), label = "dotOne",
+    ) else remember { mutableStateOf(0.55f) }
+    val alpha2 by if (animationsEnabled) transition.animateFloat(
+        initialValue = 0.25f, targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(600, delayMillis = 180), RepeatMode.Reverse), label = "dotTwo",
+    ) else remember { mutableStateOf(0.55f) }
+    val alpha3 by if (animationsEnabled) transition.animateFloat(
+        initialValue = 0.25f, targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(600, delayMillis = 360), RepeatMode.Reverse), label = "dotThree",
+    ) else remember { mutableStateOf(0.55f) }
+    Row(modifier, horizontalArrangement = Arrangement.Center) {
+        listOf(alpha1, alpha2, alpha3).forEach { alpha ->
+            Text("•", color = LocalPalette.current.textDim.toComposeColor(), modifier = Modifier.alpha(alpha).padding(horizontal = 2.dp))
+        }
     }
 }
 
@@ -784,6 +1254,10 @@ private fun ExplorerSection(
     onShowSidebar: () -> Unit,
     link: ExplorerLink,
     onSelectView: (BackstageView) -> Unit,
+    desktopMode: Boolean,
+    onToggleDesktopPanel: () -> Unit,
+    desktopPanelOpen: Boolean,
+    animationsEnabled: Boolean,
 ) {
     val palette = LocalPalette.current
     val liquidGlass = LocalGlassLook.current.on
@@ -845,7 +1319,9 @@ private fun ExplorerSection(
     val screenWidthDp = LocalConfiguration.current.screenWidthDp
     val compactScreen = screenWidthDp < COMPACT_WIDTH_DP
     // The pane's width with the rail beside it (a compact screen's drawer covers it instead), so folding the sidebar never reflows the gallery.
-    val availableContentWidth = screenWidthDp.dp - PANE_GUTTER * 2
+    val desktopChromeWidth = if (desktopMode) 56 + (if (desktopPanelOpen) 272 else 0) else 0
+    val mainContentWidthDp = (screenWidthDp - desktopChromeWidth).coerceAtLeast(320)
+    val availableContentWidth = mainContentWidthDp.dp - PANE_GUTTER * 2
     val prefs = remember(editor.prefsVersion) { editor.preferences }
     val rootDocId = remember(root) { editor.browseRootDocId(root) }
     val stack = remember(root) { mutableStateListOf<Pair<String, String>>() }
@@ -985,7 +1461,7 @@ private fun ExplorerSection(
     val shelves = prefs.homeOpensTo == "shelves" && stack.isEmpty() && !flat &&
         (layout == ExplorerLayout.GRID || layout == ExplorerLayout.GALLERY || layout == ExplorerLayout.LIST)
     val recents by produceState<List<RecentEntry>?>(null, root, showRecent || shelves, editor.recentDocs, refreshKey, editor.tabs.homeEpoch, editor.treeVersion) {
-        if (showRecent || shelves) value = withContext(Dispatchers.IO) { editor.recentEntries(root) }
+        if (desktopMode || showRecent || shelves) value = withContext(Dispatchers.IO) { editor.recentEntries(root) }
     }
     val recentByUri = remember(recents) { recents.orEmpty().associateBy { it.entry.documentUri } }
     // Pinned notes head the top folder in the layouts that read top to bottom, nowhere else.
@@ -1455,7 +1931,7 @@ private fun ExplorerSection(
                         PrimaryButton(XnotesIcons.importDoc, stringResource(R.string.import_pdf), onClick = calls.importPdf)
                     } })
                 }
-                layout == ExplorerLayout.GRID -> GridBody(body, gridState, gridColumns(screenWidthDp, view.tileSize), chipRow, gridTop, Modifier.fillMaxSize())
+                layout == ExplorerLayout.GRID -> GridBody(body, gridState, gridColumns(mainContentWidthDp, view.tileSize), chipRow, gridTop, Modifier.fillMaxSize())
                 layout == ExplorerLayout.GALLERY -> GalleryBody(body, galleryState, galleryColumns(availableContentWidth, view.tileSize), chipRow, gridTop, Modifier.fillMaxSize())
                 layout == ExplorerLayout.LIST -> BoxWithConstraints(Modifier.fillMaxSize()) {
                     ListBody(
@@ -1533,33 +2009,70 @@ private fun ExplorerSection(
                     count, count, words.month(shownMonth.month),
                 )
             } else countsLabel(words, folders, files)
+            val quickEntries = remember(entries, pinned, recents) {
+                val foldersFirst = entries.orEmpty().filter { it.isDir }.take(2).map { ClaudeQuickEntry(it, true) }
+                val notes = (pinned + recents.orEmpty().map { it.entry })
+                    .distinctBy { it.documentUri }
+                    .take(5)
+                    .map { ClaudeQuickEntry(it, false) }
+                foldersFirst + notes
+            }
 
             var moreOpen by remember { mutableStateOf(false) }
             Box(Modifier.fillMaxWidth().height(EXPLORER_HEADER), contentAlignment = Alignment.CenterStart) {
                 Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+                    Modifier.fillMaxWidth().padding(horizontal = if (desktopMode) 14.dp else 8.dp),
+                    verticalAlignment = if (desktopMode) Alignment.Top else Alignment.CenterVertically,
                 ) {
+                    if (desktopMode) {
+                        Tooltip(stringResource(if (desktopPanelOpen) R.string.collapse_sidebar else R.string.show_sidebar)) {
+                            IconButton(onClick = onToggleDesktopPanel, modifier = Modifier.padding(top = 2.dp).size(36.dp)) {
+                                Icon(
+                                    if (desktopPanelOpen) XnotesIcons.prev else XnotesIcons.menu,
+                                    stringResource(if (desktopPanelOpen) R.string.collapse_sidebar else R.string.show_sidebar),
+                                    tint = palette.textDim.toComposeColor(),
+                                    modifier = Modifier.size(20.dp),
+                                )
+                            }
+                        }
+                        Spacer(Modifier.width(10.dp))
+                    }
                     Column(Modifier.weight(1f)) {
                         Text(
                             stringResource(greetingResource(currentHour)),
                             color = palette.text.toComposeColor(),
-                            fontSize = 30.sp,
-                            fontWeight = FontWeight.Bold,
+                            fontSize = if (desktopMode) 32.sp else 30.sp,
+                            fontWeight = if (desktopMode) FontWeight.Normal else FontWeight.Bold,
+                            fontFamily = if (desktopMode) FontFamily.Serif else FontFamily.Default,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
-                        Spacer(Modifier.height(3.dp))
+                        Spacer(Modifier.height(if (desktopMode) 0.dp else 3.dp))
                         Text(
                             stringResource(R.string.home_month_summary, monthName, monthlyNotes, dateLabel),
-                            color = Color(0xFF8E9299),
-                            fontSize = 14.sp,
+                            color = palette.textDim.toComposeColor(),
+                            fontSize = if (desktopMode) 12.sp else 14.sp,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
+                        if (desktopMode) {
+                            Spacer(Modifier.height(8.dp))
+                            Text(
+                                stringResource(R.string.claude_quick_access),
+                                color = palette.textDim.toComposeColor(),
+                                fontSize = 10.sp,
+                                maxLines = 1,
+                            )
+                            Spacer(Modifier.height(3.dp))
+                            ClaudeQuickAccessRow(
+                                entries = quickEntries,
+                                animationsEnabled = animationsEnabled,
+                                onClick = { item -> if (item.folder) openFolder(item.entry) else host.onClick(item.entry) },
+                            )
+                        }
                     }
                     if (fileCount.isNotEmpty()) {
-                        Text(fileCount, color = palette.textDim.toComposeColor(), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 112.dp))
+                        Text(fileCount, color = palette.textDim.toComposeColor(), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = if (desktopMode) 10.dp else 0.dp).widthIn(max = 112.dp))
                         Spacer(Modifier.width(4.dp))
                     }
                     Box {
@@ -1661,6 +2174,14 @@ private fun ExplorerSection(
                 }
             }
         }
+        if (desktopMode) {
+            ClaudeWorkspaceSearch(
+                modifier = Modifier.align(Alignment.BottomCenter).imePadding().widthIn(max = 680.dp),
+                query = query,
+                onQueryChange = { query = it },
+                onCreateNote = { onCreateMode(CreateMode.FILE) },
+            )
+        } else {
         val barAccent = palette.accent.toComposeColor()
         val barEdge = palette.border.toComposeColor()
         val capsuleWidth = (screenWidthDp - 24).coerceAtMost(320).coerceAtLeast(240).dp
@@ -1850,6 +2371,7 @@ private fun ExplorerSection(
             },
             modifier = Modifier.align(Alignment.Center),
         )
+        }
         }
         // Registered after the floating search field, so Back clears the picks before closing search.
         if (selection.isNotEmpty()) BackHandler { selection.clear() }
